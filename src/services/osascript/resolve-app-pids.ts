@@ -177,7 +177,9 @@ async function matchesByPath(apps: ForceQuitApp[], path: string, signal: AbortSi
     (app) => app.bundlePath && applicationName(app) && fold(app.bundlePath) === wanted,
   );
   const exact = candidates.filter((app) => app.bundlePath?.normalize('NFC') === normalized);
-  if (!candidates.length || (exact.length && !path.includes('/../'))) return exact;
+  // resolve() also collapses a missing child followed by ".." and a file followed by ".".
+  const traversal = path.split('/').includes('..') || path.endsWith('/.');
+  if (!candidates.length || (exact.length && !traversal)) return exact;
   signal.throwIfAborted();
   try {
     const canonical = (await realpath(path)).normalize('NFC');
@@ -185,7 +187,13 @@ async function matchesByPath(apps: ForceQuitApp[], path: string, signal: AbortSi
   } catch (err) {
     signal.throwIfAborted();
     if (err instanceof Error && err.name === 'AbortError') throw err;
-    if (err instanceof Error && 'code' in err && err.code === 'ENOENT') return [];
+    if (
+      err instanceof Error &&
+      'code' in err &&
+      (err.code === 'ENOENT' || err.code === 'ENOTDIR')
+    ) {
+      return [];
+    }
     throw internalError(
       'Could not verify the spelling of the running application path.',
       undefined,

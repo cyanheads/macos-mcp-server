@@ -934,20 +934,30 @@ describe('macosManageApps', () => {
       expect(spawns()).toHaveLength(1);
     });
 
-    it('checks parent traversal against the filesystem before selecting an app', async () => {
+    it.each([
+      ['/System/Library/CoreServices/Missing/../Finder.app', 'ENOENT'],
+      ['/System/Library/CoreServices/Finder.app/Missing/..', 'ENOENT'],
+      ['/System/Library/CoreServices/Finder.app/Contents/Info.plist/./../..', 'ENOTDIR'],
+      ['/System/Library/CoreServices/Finder.app/.', 'ENOTDIR'],
+    ])('never signals when the filesystem rejects %s', async (app_name, code) => {
       fakeExec(workspace(FINDER));
-      const app_name = '/System/Library/CoreServices/Missing/../Finder.app';
-      realpathMock.mockRejectedValueOnce(Object.assign(new Error(), { code: 'ENOENT' }));
+      realpathMock.mockRejectedValueOnce(Object.assign(new Error(), { code }));
       expect(await failureOf({ action: 'force_quit', app_name })).toMatchObject({
         data: { reason: 'not_running' },
       });
       expect(realpathMock).toHaveBeenCalledWith(app_name);
-      expect(spawns()).toHaveLength(1);
+      expect(spawns()).toEqual([[SYSTEM_BINARIES.osascript, workspaceArgs]]);
+    });
+
+    it.each([
+      '/System/Library/CoreServices/Applications/../Finder.app',
+      '/System/Library/CoreServices/Finder.app/Contents/..',
+      '/System/Library/CoreServices/Finder.app/.',
+    ])('accepts %s when it resolves to the running app', async (app_name) => {
+      fakeExec(workspace(FINDER));
       realpathMock.mockResolvedValueOnce(FINDER.bundlePath);
-      await settle({
-        action: 'force_quit',
-        app_name: '/System/Library/CoreServices/Applications/../Finder.app',
-      });
+      await settle({ action: 'force_quit', app_name });
+      expect(realpathMock).toHaveBeenCalledWith(app_name);
       expect(spawns().at(-1)).toEqual([SYSTEM_BINARIES.kill, ['-9', '748']]);
     });
 
