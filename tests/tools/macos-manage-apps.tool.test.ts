@@ -24,7 +24,15 @@ type ExecFileMock = (
   cb: (err: NodeJS.ErrnoException | null, result?: { stdout: string; stderr: string }) => void,
 ) => unknown;
 
-const { execFileMock } = vi.hoisted(() => ({ execFileMock: vi.fn<ExecFileMock>() }));
+const { execFileMock, realpathMock } = vi.hoisted(() => ({
+  execFileMock: vi.fn<ExecFileMock>(),
+  realpathMock: vi.fn<(path: string) => Promise<string>>(),
+}));
+
+vi.mock('node:fs/promises', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('node:fs/promises')>()),
+  realpath: realpathMock,
+}));
 
 vi.mock('node:child_process', () => ({
   execFile: execFileMock,
@@ -158,7 +166,7 @@ function contractError(result: ContractResult) {
 const contentText = (result: ContractResult) =>
   (result.content as Array<{ type: string; text?: string }>).map((b) => b.text ?? '').join('\n');
 
-/** The PID lookup force_quit, hide, and show run, for an app named by the AppleScript literal `lit`. */
+/** The PID lookup hide and show run, for an app named by the AppleScript literal `lit`. */
 const pidScript = (lit: string) =>
   [
     `if not (application ${lit} is running) then return ""`,
@@ -298,6 +306,7 @@ function fakeSystemEvents(procs: FakeProcess[], { running = {} }: FakeOptions = 
  */
 const FINDER = {
   pid: 748,
+  bundlePath: '/System/Library/CoreServices/Finder.app',
   localizedName: 'Finder',
   bundleName: 'Finder.app',
   executableName: 'Finder',
@@ -318,6 +327,7 @@ const FIREFOX = {
 };
 const VSCODE = {
   pid: 43063,
+  bundlePath: '/Applications/Visual Studio Code.app',
   localizedName: 'Code',
   bundleName: 'Visual Studio Code.app',
   executableName: 'Code',
@@ -340,6 +350,7 @@ const BARE = {
 /** An accessory app (menu bar, no Dock icon), which list leaves out. */
 const CONTROL_CENTER = {
   pid: 753,
+  bundlePath: '/System/Library/CoreServices/ControlCenter.app',
   localizedName: 'Control Center',
   bundleName: 'ControlCenter.app',
   executableName: 'ControlCenter',
@@ -351,6 +362,8 @@ const CONTROL_CENTER = {
 /** An app extension (prohibited policy) sharing Messages' name, which list leaves out. */
 const MESSAGES_EXTENSION = {
   pid: 1886,
+  bundlePath:
+    '/System/Applications/Messages.app/Contents/PlugIns/Messages Assistant Extension.appex',
   localizedName: 'Messages',
   bundleName: 'Messages Assistant Extension.appex',
   executableName: 'Messages Assistant Extension',
@@ -365,9 +378,21 @@ const EXITED = { ...FINDER, pid: -1, localizedName: 'Gone', executableName: 'Gon
 /** The NSWorkspace script prints `entries`; every other script and binary answers as `macOS({})`. */
 const workspace = (...entries: object[]) => macOS({}, JSON.stringify(entries));
 
+const workspaceArgs = ['-l', 'JavaScript', '-e', expect.stringContaining('$.NSWorkspace')];
+const SAFARI = {
+  ...FINDER,
+  pid: 200,
+  bundleName: 'Safari.app',
+  bundlePath: '/Applications/Safari.app',
+  executableName: 'Safari',
+  localizedName: 'Safari',
+  bundleId: 'com.apple.Safari',
+};
+
 describe('macosManageApps', () => {
   beforeEach(() => {
     execFileMock.mockReset();
+    realpathMock.mockReset();
     fakeExec(macOS({}));
   });
 
@@ -598,17 +623,20 @@ describe('macosManageApps', () => {
       const lit = '"Visual Studio Code"';
       for (const [action, first] of [
         ['quit', `application ${lit} is running`],
-        ['force_quit', pidScript(lit)],
+        ['force_quit', workspaceArgs],
         ['hide', pidScript(lit)],
         ['show', pidScript(lit)],
       ] as const) {
         execFileMock.mockReset();
         // Only the application name reads as running: the process name "Code" would not.
-        fakeExec(macOS({ [appName]: VSCODE.pid }));
+        fakeExec(action === 'force_quit' ? workspace(VSCODE) : macOS({ [appName]: VSCODE.pid }));
         expect(await settle({ action, app_name: appName })).toEqual({
           value: { action, success: true, app_name: appName },
         });
-        expect(spawns()[0]).toEqual([SYSTEM_BINARIES.osascript, ['-e', first]]);
+        expect(spawns()[0]).toEqual([
+          SYSTEM_BINARIES.osascript,
+          typeof first === 'string' ? ['-e', first] : first,
+        ]);
       }
     });
   });
@@ -769,7 +797,7 @@ describe('macosManageApps', () => {
       outcome: (cmd: string, args: string[]) =>
         cmd === SYSTEM_BINARIES.kill
           ? { stderr: 'kill: 200: No such process' }
-          : macOS({ Safari: 200 })(cmd, args),
+          : workspace(SAFARI)(cmd, args),
       failure: {
         code: -32603,
         message: 'kill failed: kill: 200: No such process',
@@ -785,6 +813,25 @@ describe('macosManageApps', () => {
   );
 
   describe('quit, force_quit, hide, and show', () => {
+    it('force_quit returns the requested name on both surfaces and signals only the resolved PID', async () => {
+      fakeExec(macOS({ 'Visual Studio Code': 43063 }, JSON.stringify([VSCODE])));
+      const result = await runToolContract(macosManageApps, {
+        action: 'force_quit',
+        app_name: 'Visual Studio Code',
+      });
+      expect(result.structuredContent).toEqual({
+        action: 'force_quit',
+        app_name: 'Visual Studio Code',
+        success: true,
+      });
+      expect(contentText(result).split('\n')).toEqual([
+        '**action:** force_quit',
+        'app_name: `Visual Studio Code`',
+        'success: true',
+      ]);
+      expect(spawns().slice(1)).toEqual([[SYSTEM_BINARIES.kill, ['-9', '43063']]]);
+    });
+
     it.each([
       { name: 'Safari', lit: '"Safari"' },
       // Checked by application name: the process runs as "Code", and no System Events lookup runs.
@@ -803,17 +850,360 @@ describe('macosManageApps', () => {
     });
 
     it.each([
-      { name: 'Visual Studio Code', lit: '"Visual Studio Code"', pid: 4397 },
-      { name: CTL_NAME, lit: '"Zz\u0001ctl"', pid: 4242 },
-    ])('force_quit resolves $lit to its PID and kills that PID', async ({ name, lit, pid }) => {
-      fakeExec(macOS({ [name]: pid }));
+      ['Visual Studio Code', 43063],
+      ['VISUAL STUDIO CODE.APP', 43063],
+      ['code', 43063],
+      [CTL_NAME, 4242],
+      ['Finder.app', 748],
+      ['/System/Library/CoreServices/Finder.app', 748],
+      ['/System/Library/./CoreServices//Finder.app/', 748],
+      ['Control Center', 753],
+      ['Docker Sailor', 1045],
+      ['BTTRelaunch', 570],
+    ] as const)('force_quit resolves %s without scripting an app', async (name, pid) => {
+      fakeExec(
+        workspace(
+          VSCODE,
+          FINDER,
+          CONTROL_CENTER,
+          { ...SAFARI, pid: 4242, localizedName: CTL_NAME },
+          {
+            ...CONTROL_CENTER,
+            pid: 1045,
+            bundleName: 'Docker Sailor.app',
+            bundlePath: '/Applications/Docker.app/Contents/MacOS/Docker Sailor.app',
+            localizedName: 'Docker Sailor',
+            executableName: 'com.docker.sailor',
+          },
+          {
+            ...CONTROL_CENTER,
+            pid: 570,
+            bundleName: 'BTTRelaunch.app',
+            bundlePath: '/Applications/BetterTouchTool.app/Contents/Resources/BTTRelaunch.app',
+            localizedName: 'BTTRelaunch',
+            executableName: 'BTTRelaunch',
+            activationPolicy: 2,
+          },
+        ),
+      );
       expect(await settle({ action: 'force_quit', app_name: name })).toEqual({
         value: { action: 'force_quit', success: true, app_name: name },
       });
       expect(spawns()).toEqual([
-        [SYSTEM_BINARIES.osascript, ['-e', pidScript(lit)]],
+        [SYSTEM_BINARIES.osascript, workspaceArgs],
         [SYSTEM_BINARIES.kill, ['-9', String(pid)]],
       ]);
+      expect(execFileMock.mock.calls[0]?.[1].at(-1)).not.toMatch(/System Events|Application\(/);
+    });
+
+    it('accepts different path casing only when the volume resolves it to that app', async () => {
+      fakeExec(workspace(FINDER));
+      const app_name = '/system/library/coreservices/FINDER.app';
+      const args = { action: 'force_quit', app_name };
+      realpathMock.mockResolvedValueOnce(FINDER.bundlePath);
+      await settle(args);
+      expect(realpathMock).toHaveBeenCalledWith(app_name);
+      expect(spawns().at(-1)).toEqual([SYSTEM_BINARIES.kill, ['-9', '748']]);
+      realpathMock.mockRejectedValueOnce(Object.assign(new Error(), { code: 'ENOENT' }));
+      expect(await failureOf(args)).toMatchObject({ data: { reason: 'not_running' } });
+      realpathMock.mockResolvedValueOnce('/Other/Unexpected.app');
+      expect(await failureOf(args)).toMatchObject({ data: { reason: 'not_running' } });
+      realpathMock.mockRejectedValueOnce(
+        Object.assign(new Error('/private/secret'), { code: 'EACCES' }),
+      );
+      expect(await failureOf(args)).toMatchObject({ code: -32603 });
+      expect(await failureOf({ ...args, app_name: '/Other/Unlisted.app' })).toMatchObject({
+        data: { reason: 'not_running' },
+      });
+      expect(realpathMock).toHaveBeenCalledTimes(4);
+      expect(spawns().filter(([cmd]) => cmd === SYSTEM_BINARIES.kill)).toHaveLength(1);
+    });
+
+    it('does not signal a process when path verification is cancelled', async () => {
+      fakeExec(workspace(FINDER));
+      const controller = new AbortController();
+      realpathMock.mockImplementationOnce(async () => {
+        controller.abort();
+        return FINDER.bundlePath;
+      });
+      const result = await settle(
+        { action: 'force_quit', app_name: '/system/library/coreservices/finder.app' },
+        controller.signal,
+      );
+      expect(result).toBe(controller.signal.reason);
+      expect(spawns()).toHaveLength(1);
+    });
+
+    it('checks parent traversal against the filesystem before selecting an app', async () => {
+      fakeExec(workspace(FINDER));
+      const app_name = '/System/Library/CoreServices/Missing/../Finder.app';
+      realpathMock.mockRejectedValueOnce(Object.assign(new Error(), { code: 'ENOENT' }));
+      expect(await failureOf({ action: 'force_quit', app_name })).toMatchObject({
+        data: { reason: 'not_running' },
+      });
+      expect(realpathMock).toHaveBeenCalledWith(app_name);
+      expect(spawns()).toHaveLength(1);
+      realpathMock.mockResolvedValueOnce(FINDER.bundlePath);
+      await settle({
+        action: 'force_quit',
+        app_name: '/System/Library/CoreServices/Applications/../Finder.app',
+      });
+      expect(spawns().at(-1)).toEqual([SYSTEM_BINARIES.kill, ['-9', '748']]);
+    });
+
+    it('force_quit prefers a listed app_name to another app’s aliases and an extension', async () => {
+      fakeExec(
+        workspace(
+          MESSAGES_EXTENSION,
+          { ...VSCODE, localizedName: 'Messages', executableName: 'Messages' },
+          {
+            ...FINDER,
+            bundleName: 'Messages.app',
+            bundlePath: '/System/Applications/Messages.app',
+          },
+        ),
+      );
+      await settle({ action: 'force_quit', app_name: 'messages' });
+      expect(spawns().slice(1)).toEqual([[SYSTEM_BINARIES.kill, ['-9', '748']]]);
+    });
+
+    it.each([
+      ['Messages', MESSAGES_EXTENSION],
+      ['Messages', { ...MESSAGES_EXTENSION, activationPolicy: 0 }],
+      [
+        'Finder',
+        {
+          ...FINDER,
+          bundleName: 'Helper.app',
+          bundlePath: '/Applications/Helper.app',
+          activationPolicy: 2,
+        },
+      ],
+      [
+        'Finder',
+        {
+          ...FINDER,
+          bundleName: 'Helper.app',
+          bundlePath: '/Applications/Finder.app/Contents/Library/Helper.app',
+          activationPolicy: 1,
+        },
+      ],
+      ['Finder', { ...FINDER, bundleName: null, bundlePath: null, activationPolicy: 1 }],
+      ['Finder', { ...FINDER, pid: 0 }],
+      ['Finder', EXITED],
+      ['/Other/Finder.app', FINDER],
+    ] as const)('force_quit never signals a non-target for %s', async (app_name, entry) => {
+      fakeExec(workspace(entry));
+      const result = await runToolContract(macosManageApps, { action: 'force_quit', app_name });
+      const hint = declaredRecovery('not_running');
+      expect(contractError(result)).toMatchObject({
+        code: -32001,
+        data: { reason: 'not_running', recovery: { hint } },
+      });
+      expect(contentText(result)).toContain(hint);
+      expect(spawns()).toEqual([[SYSTEM_BINARIES.osascript, workspaceArgs]]);
+    });
+
+    it('force_quit rejects a shared alias but resolves one app by absolute path', async () => {
+      fakeExec(workspace(VSCODE, { ...SAFARI, localizedName: 'Code' }));
+      const result = await runToolContract(macosManageApps, {
+        action: 'force_quit',
+        app_name: 'code',
+      });
+      const hint =
+        'Pass a unique name or absolute .app path as app_name. If several processes share both, use Activity Monitor.';
+      expect(contractError(result)).toMatchObject({
+        code: -32602,
+        data: { reason: 'invalid_arguments', recovery: { hint } },
+      });
+      expect(contentText(result)).toContain(hint);
+      expect(spawns()).toHaveLength(1);
+      await settle({ action: 'force_quit', app_name: SAFARI.bundlePath });
+      expect(spawns().slice(2)).toEqual([[SYSTEM_BINARIES.kill, ['-9', '200']]]);
+    });
+
+    it('force_quit distinguishes listed bundle names and absolute paths differing only in case', async () => {
+      fakeExec(
+        workspace(
+          {
+            ...FINDER,
+            pid: 992,
+            bundleName: 'finder.app',
+            bundlePath: '/System/Library/CoreServices/finder.app',
+          },
+          FINDER,
+        ),
+      );
+      await settle({ action: 'force_quit', app_name: 'Finder' });
+      await settle({ action: 'force_quit', app_name: '/System/Library/CoreServices/finder.app' });
+      expect(spawns().filter(([cmd]) => cmd === SYSTEM_BINARIES.kill)).toEqual([
+        [SYSTEM_BINARIES.kill, ['-9', '748']],
+        [SYSTEM_BINARIES.kill, ['-9', '992']],
+      ]);
+    });
+
+    it('force_quit leaves same-path instances alone and suggests Activity Monitor', async () => {
+      fakeExec(workspace(FINDER, { ...FINDER, pid: 888 }));
+      const result = await runToolContract(macosManageApps, {
+        action: 'force_quit',
+        app_name: FINDER.bundlePath,
+      });
+      expect(contractError(result)).toMatchObject({
+        code: -32602,
+        data: {
+          reason: 'invalid_arguments',
+          recovery: { hint: expect.stringContaining('Activity Monitor') },
+        },
+      });
+      expect(contentText(result)).toContain('Activity Monitor');
+      expect(spawns()).toHaveLength(1);
+    });
+
+    it('does not mistake an ordinary directory named like the executable for a parent app', async () => {
+      fakeExec(
+        workspace({
+          ...CONTROL_CENTER,
+          bundlePath: '/Applications/Utilities/Menu.app',
+          bundleName: 'Menu.app',
+          executableName: 'Utilities',
+        }),
+      );
+      await settle({ action: 'force_quit', app_name: 'Utilities' });
+      expect(spawns().slice(1)).toEqual([[SYSTEM_BINARIES.kill, ['-9', '753']]]);
+    });
+
+    it('force_quit never substitutes a helper whose executable matches a parent bundle filename', async () => {
+      fakeExec(
+        workspace({
+          ...CONTROL_CENTER,
+          bundleName: 'Helper.app',
+          bundlePath: '/Applications/Parent.app/Contents/Library/LoginItems/Helper.app',
+          executableName: 'Parent.app',
+        }),
+      );
+      expect(await failureOf({ action: 'force_quit', app_name: 'Parent.app' })).toMatchObject({
+        data: { reason: 'not_running' },
+      });
+      expect(spawns()).toHaveLength(1);
+    });
+
+    it.each([
+      ['Code', 'Helper.app'],
+      ['Visual Studio Code', 'Helper.app'],
+      ['Visual Studio Code', 'Visual Studio Code.app'],
+    ])(
+      'does not substitute a nested %s helper (%s) for its parent',
+      async (app_name, bundleName) => {
+        fakeExec(
+          workspace({
+            ...VSCODE,
+            activationPolicy: 1,
+            localizedName: 'Visual Studio Code',
+            bundleName,
+            bundlePath: `/Applications/Visual Studio Code.app/Contents/Helpers/${bundleName}`,
+          }),
+        );
+        expect(await failureOf({ action: 'force_quit', app_name })).toMatchObject({
+          data: { reason: 'not_running' },
+        });
+        expect(spawns()).toHaveLength(1);
+      },
+    );
+
+    it('does not infer an accessory alias when its parent path is unknown', async () => {
+      fakeExec(workspace({ ...CONTROL_CENTER, bundlePath: null }));
+      expect(await failureOf({ action: 'force_quit', app_name: 'Control Center' })).toMatchObject({
+        code: -32603,
+      });
+      expect(spawns()).toHaveLength(1);
+    });
+
+    it.each([
+      { ...CONTROL_CENTER, localizedName: 'Finder', activationPolicy: null },
+      { ...CONTROL_CENTER, localizedName: 'Finder', bundleReadFailed: true },
+      {
+        ...CONTROL_CENTER,
+        bundleName: 'Finder.app.app',
+        bundlePath: '/Other/Finder.app.app',
+        activationPolicy: 2,
+      },
+    ])('a listed bundle wins over a less specific match for $bundleName', async (other) => {
+      fakeExec(workspace(other, FINDER));
+      const app_name = other.activationPolicy === 2 ? 'Finder.app' : 'Finder';
+      await settle({ action: 'force_quit', app_name });
+      expect(spawns().slice(1)).toEqual([[SYSTEM_BINARIES.kill, ['-9', '748']]]);
+    });
+
+    it.each([
+      ['Siri', '810'],
+      ['Siri AI', '811'],
+    ])(
+      'prefers the accessory bundle %s when both accessories share a localized name',
+      async (app_name, pid) => {
+        fakeExec(
+          workspace(
+            {
+              ...CONTROL_CENTER,
+              pid: 811,
+              bundleName: 'Siri AI.app',
+              bundlePath: '/System/Applications/Siri AI.app',
+              localizedName: 'Siri',
+              executableName: 'Siri AI',
+            },
+            {
+              ...CONTROL_CENTER,
+              pid: 810,
+              bundleName: 'Siri.app',
+              bundlePath: '/System/Library/CoreServices/Siri.app',
+              localizedName: 'Siri',
+              executableName: 'Siri',
+            },
+          ),
+        );
+        await settle({ action: 'force_quit', app_name });
+        expect(spawns().slice(1)).toEqual([[SYSTEM_BINARIES.kill, ['-9', pid]]]);
+      },
+    );
+
+    it('rejects an alias that is also a background bundle name', async () => {
+      fakeExec(
+        workspace(VSCODE, {
+          ...FINDER,
+          bundleName: 'Code.app',
+          bundlePath: '/Other/Code.app',
+          activationPolicy: 2,
+        }),
+      );
+      expect(await failureOf({ action: 'force_quit', app_name: 'Code' })).toMatchObject({
+        data: { reason: 'invalid_arguments' },
+      });
+      expect(spawns()).toHaveLength(1);
+    });
+
+    it('force_quit fails closed on inconsistent bundle metadata', async () => {
+      fakeExec(workspace({ ...FINDER, bundlePath: '/Applications/Other.app' }));
+      expect(await failureOf({ action: 'force_quit', app_name: 'Finder' })).toMatchObject({
+        code: -32603,
+      });
+      expect(spawns()).toHaveLength(1);
+    });
+
+    it.each([
+      '748',
+      '748garbage',
+      '[{}]',
+      JSON.stringify([{ ...FINDER, pid: 7.5 }]),
+      JSON.stringify([{ ...FINDER, pid: 4294968044 }]),
+      JSON.stringify([{ ...FINDER, bundlePath: 'relative/Finder.app' }]),
+      JSON.stringify([FINDER, { ...SAFARI, pid: 748 }]),
+    ])('force_quit never signals after malformed output %s', async (stdout) => {
+      fakeExec(() => ({ stdout }));
+      const result = await runToolContract(macosManageApps, {
+        action: 'force_quit',
+        app_name: 'Finder',
+      });
+      expect(contractError(result)).toMatchObject({ code: -32603 });
+      expect(spawns()).toHaveLength(1);
     });
 
     it.each([
@@ -883,6 +1273,7 @@ describe('macosManageApps', () => {
     ] as const)(
       '$action on a $lit that is not running fails as not_running after the running check alone',
       async ({ action, name, lit, message }) => {
+        if (action === 'force_quit') fakeExec(workspace());
         const result = await runToolContract(macosManageApps, { action, app_name: name });
         expect(contractError(result)).toEqual({
           code: -32001,
@@ -892,7 +1283,9 @@ describe('macosManageApps', () => {
         expect(spawns()).toEqual([
           [
             SYSTEM_BINARIES.osascript,
-            ['-e', action === 'quit' ? `application ${lit} is running` : pidScript(lit)],
+            action === 'force_quit'
+              ? workspaceArgs
+              : ['-e', action === 'quit' ? `application ${lit} is running` : pidScript(lit)],
           ],
         ]);
       },
@@ -971,7 +1364,7 @@ describe('macosManageApps cancellation', () => {
     async (action, binary) => {
       const controller = new AbortController();
       const rejections = fakeExec((cmd, args) => {
-        if (cmd !== binary) return macOS({ Safari: 200 })(cmd, args);
+        if (cmd !== binary) return workspace(SAFARI)(cmd, args);
         controller.abort();
         return 'killed';
       });
@@ -986,11 +1379,11 @@ describe('macosManageApps cancellation', () => {
     // The lookup prints its PID just as the cancel lands.
     fakeExec((cmd, args) => {
       controller.abort();
-      return macOS({ Safari: 200 })(cmd, args);
+      return workspace(SAFARI)(cmd, args);
     });
     const err = await settle({ action: 'force_quit', app_name: 'Safari' }, controller.signal);
     expect(err).toBe(controller.signal.reason);
-    expect(spawns()).toEqual([[SYSTEM_BINARIES.osascript, ['-e', pidScript('"Safari"')]]]);
+    expect(spawns()).toEqual([[SYSTEM_BINARIES.osascript, workspaceArgs]]);
   });
 
   it('frontmost cancelled after the service classified its script’s failure rethrows that failure unchanged', async () => {

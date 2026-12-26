@@ -161,7 +161,17 @@ const absolute = (payload: string) => (payload.startsWith('/') ? payload : `/${p
 /** NSWorkspace's running-application list, as the app_name resolver's script prints it, holding one regular app named `name`. */
 const runningAppList = (name: string) =>
   JSON.stringify([
-    { pid: 4242, localizedName: name, bundleName: null, executableName: null, activationPolicy: 0 },
+    {
+      pid: 4242,
+      localizedName: name,
+      bundleName: 'Test.app',
+      bundlePath: '/Applications/Test.app',
+      executableName: 'Test',
+      bundleId: 'test.app',
+      activationPolicy: 0,
+      hidden: false,
+      active: false,
+    },
   ]);
 
 function makeOsascript() {
@@ -256,7 +266,7 @@ describe('Injection safety: macos_manage_apps (app_name, bundle_id)', () => {
     }));
   });
 
-  /** The PID lookup force_quit, hide, and show run, for an app named by the AppleScript literal `lit`. */
+  /** The PID lookup hide and show run, for an app named by the AppleScript literal `lit`. */
   const pidScript = (lit: string) =>
     [
       `if not (application ${lit} is running) then return ""`,
@@ -294,11 +304,14 @@ describe('Injection safety: macos_manage_apps (app_name, bundle_id)', () => {
       expect(svc.runJxa).not.toHaveBeenCalled();
     });
 
-    it(`app_name in force_quit — the PID lookup keeps it inside the literal; kill gets only the PID: ${label(payload)}`, async () => {
+    it(`app_name in force_quit stays out of scripts and kill gets only the PID: ${label(payload)}`, async () => {
+      svc.runJxa.mockResolvedValue({ stdout: runningAppList(payload), stderr: '' });
       await run({ action: 'force_quit', app_name: payload });
-      expect(appleScriptLiteral).toHaveBeenCalledWith(payload, 'app_name');
-      expect(svc.runAppleScript.mock.calls.map((c) => c[0])).toEqual([pidScript(literal(payload))]);
-      expect(svc.runJxa).not.toHaveBeenCalled();
+      expect(svc.runAppleScript).not.toHaveBeenCalled();
+      const scripts = collectScriptArgs(svc);
+      expect(scripts).toEqual([expect.stringContaining('$.NSWorkspace')]);
+      expect(scripts[0]).not.toContain(payload);
+      expect(scripts[0]).not.toContain(JSON.stringify(payload));
       expect(argvCalls()).toEqual([[SYSTEM_BINARIES.kill, ['-9', '4242']]]);
     });
 

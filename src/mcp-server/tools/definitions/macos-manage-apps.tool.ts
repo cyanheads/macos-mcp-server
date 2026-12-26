@@ -9,12 +9,19 @@ import { type Context, tool, z } from '@cyanheads/mcp-ts-core';
 import { internalError, JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { suppliedArg, withActionRequirements } from '@/mcp-server/tools/action-requirements.js';
 import { SYSTEM_BINARIES } from '@/services/binaries/binary-paths.js';
-import { appleScriptLiteral } from '@/services/osascript/applescript-literal.js';
+import {
+  appleScriptLiteral,
+  validateAppleScriptText,
+} from '@/services/osascript/applescript-literal.js';
 import {
   getOsascriptService,
   type OsascriptService,
 } from '@/services/osascript/osascript-service.js';
-import { applicationName, readRunningApps } from '@/services/osascript/resolve-app-pids.js';
+import {
+  applicationName,
+  readRunningApps,
+  resolveForceQuitPid,
+} from '@/services/osascript/resolve-app-pids.js';
 import { execFailure, execFailureDetail } from '@/utils/exec-failure.js';
 import { markdownLiteral } from '@/utils/markdown-literal.js';
 import { parseJsonOutput } from '@/utils/parse-json-output.js';
@@ -23,7 +30,7 @@ import { quotedText } from '@/utils/quoted-text.js';
 const execFile = promisify(execFileCallback);
 
 /**
- * The running check quit, force_quit, hide, and show share, for the app whose
+ * The running check quit, hide, and show share, for the app whose
  * name is the AppleScript literal `app`. `application "X" is running` resolves
  * the name the way `tell application` does, so an app whose process carries a
  * different name ("Visual Studio Code" runs as "Code") is found, and it reads
@@ -35,7 +42,7 @@ async function isAppRunning(osascript: OsascriptService, app: string, ctx: Conte
 }
 
 /**
- * The PID of a running app, for the actions that act on its process; `app` is
+ * The PID of a running app for hide and show. `app` is
  * the app's name as an AppleScript literal. The same running check gates it;
  * the process is then found through System Events by the app's bundle
  * identifier, falling back to its name. Undefined when the app is not running.
@@ -97,7 +104,7 @@ const FrontmostProcessSchema = z
 export const macosManageApps = tool('macos_manage_apps', {
   title: 'Manage macOS Apps',
   description:
-    "Manage application lifecycle: list the running apps that have a Dock icon, get the frontmost app, launch or activate an app, gracefully quit or force-quit a process, or hide/show an app. list needs no permission, and each app's app_name is the name quit, force_quit, hide, and show take. Launch activates the app if already running; use hidden=true to start in the background without bringing it forward. Force-quit terminates immediately (SIGKILL) without saving. frontmost, force_quit, hide, and show script System Events, which needs Automation > System Events; hide, show, and frontmost's window_title read also need Accessibility.",
+    "Manage application lifecycle: list the running apps that have a Dock icon, get the frontmost app, launch or activate an app, gracefully quit or force-quit a process, or hide/show an app. Use app_name from list for quit, force_quit, hide, and show. Launch activates the app if already running. Use hidden=true to start in the background without bringing it forward. Force-quit terminates immediately (SIGKILL) without saving. list and force_quit need no Automation permission. frontmost, hide, and show need Automation > System Events. hide, show, and frontmost's window_title read also need Accessibility.",
   annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   input: withActionRequirements(
     z.object({
@@ -108,7 +115,7 @@ export const macosManageApps = tool('macos_manage_apps', {
         .string()
         .optional()
         .describe(
-          'Application name, e.g. "Safari", "Visual Studio Code". Used by launch (or bundle_id), quit, force_quit, hide, and show.',
+          'Application name, e.g. "Safari", "Visual Studio Code". Used by launch (or bundle_id), quit, force_quit, hide, and show. For force_quit, use the listed app_name, .app filename or absolute bundle path. Names ignore case. Regular and accessory apps also match localized and executable names unless a helper shares a name with its parent. Ambiguous matches fail without sending a signal.',
         ),
       bundle_id: z
         .string()
@@ -327,7 +334,8 @@ export const macosManageApps = tool('macos_manage_apps', {
 
       case 'force_quit': {
         const name = suppliedArg(input.app_name, 'app_name');
-        const pid = await runningAppPid(osascript, appleScriptLiteral(name, 'app_name'), ctx);
+        validateAppleScriptText(name, 'app_name');
+        const pid = await resolveForceQuitPid(name, ctx);
         if (pid === undefined) throw ctx.fail('not_running', `${quotedText(name)} is not running`);
         // Before the spawn too: Bun can still run a child whose signal already fired.
         ctx.signal.throwIfAborted();

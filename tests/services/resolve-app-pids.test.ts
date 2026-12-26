@@ -29,6 +29,7 @@ import {
   type RunningApp,
   readRunningApps,
   resolveAppPids,
+  resolveForceQuitPid,
 } from '@/services/osascript/resolve-app-pids.js';
 
 /** The bundle identifier and flags every entry prints, which name resolution does not read. */
@@ -333,7 +334,9 @@ describe('readRunningApps', () => {
  */
 function runningApplication(entry: RunningApp, throws: readonly string[] = []): object {
   const url = (lastPathComponent: string | null) =>
-    lastPathComponent === null ? null : { lastPathComponent };
+    lastPathComponent === null
+      ? null
+      : { lastPathComponent, path: `/Applications/${lastPathComponent}` };
   const properties: Record<string, unknown> = {
     processIdentifier: entry.pid,
     localizedName: entry.localizedName,
@@ -398,6 +401,42 @@ describe('the NSWorkspace script, run against a fake NSWorkspace', () => {
   it('prints each running application as readRunningApps returns it', async () => {
     runInWorkspace([runningApplication(MESSAGES_EXTENSION), runningApplication(MESSAGES_APP)]);
     expect(await readRunningApps(createMockContext())).toEqual([MESSAGES_EXTENSION, MESSAGES_APP]);
+  });
+
+  it('uses the full bundle path for force quit without changing the window lookup', async () => {
+    runInWorkspace([runningApplication(MESSAGES_EXTENSION), runningApplication(MESSAGES_APP)]);
+    const path = '/Applications/Messages.app';
+    expect(await resolveForceQuitPid(path, createMockContext())).toBe(3314);
+    expect(await resolveAppPids(path, createMockContext())).toEqual([]);
+    expect(scripts()[0]).toBe(scripts()[1]);
+  });
+
+  it.each(['activationPolicy', 'bundleURL'])(
+    'reports an unreadable %s on a matching process as a lookup failure',
+    async (field) => {
+      runInWorkspace([runningApplication(MESSAGES_APP, [field])]);
+      await expect(resolveForceQuitPid('Messages', createMockContext())).rejects.toMatchObject({
+        code: -32603,
+      });
+      expect(await resolveForceQuitPid('Finder', createMockContext())).toBeUndefined();
+    },
+  );
+
+  it('force quit only needs identity fields and accepts composed application names', async () => {
+    answer(
+      JSON.stringify([
+        {
+          pid: 415,
+          activationPolicy: 0,
+          bundleName: 'Café.app',
+          bundlePath: '/Applications/Café.app',
+          localizedName: null,
+          executableName: null,
+        },
+      ]),
+    );
+    expect(await resolveForceQuitPid('CAFÉ', createMockContext())).toBe(415);
+    expect(await resolveForceQuitPid('/Applications/Café.app', createMockContext())).toBe(415);
   });
 
   it.each(['hidden', 'active'] as const)(

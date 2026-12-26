@@ -5,13 +5,15 @@
  * @module services/osascript/resolve-app-pids
  */
 
+import { realpath } from 'node:fs/promises';
+import { basename, dirname, resolve } from 'node:path';
 import { type Context, z } from '@cyanheads/mcp-ts-core';
-import { internalError } from '@cyanheads/mcp-ts-core/errors';
+import { internalError, invalidParams } from '@cyanheads/mcp-ts-core/errors';
 import { getOsascriptService } from '@/services/osascript/osascript-service.js';
 import { parseJsonOutput } from '@/utils/parse-json-output.js';
 
 /**
- * Every running application's PID with its localized name, bundle file name,
+ * Every running application's PID with its localized name, bundle path and file name,
  * executable (process) name, bundle identifier, activation policy, and hidden
  * and active flags. A field whose read throws prints as null, so one
  * unreadable field never fails the whole list. The caller's name never enters
@@ -27,9 +29,15 @@ const text = (value) => { const s = ObjC.unwrap(value); return typeof s === 'str
 const out = [];
 for (let i = 0; i < Number(apps.count); i++) {
   const app = apps.objectAtIndex(i);
-  const entry = { pid: Number(app.processIdentifier), localizedName: null, bundleName: null, executableName: null, bundleId: null, activationPolicy: null, hidden: null, active: null };
+  const entry = { pid: Number(app.processIdentifier), localizedName: null, bundleName: null, bundlePath: null, executableName: null, bundleId: null, activationPolicy: null, hidden: null, active: null };
   try { entry.localizedName = text(app.localizedName); } catch (e) {}
-  try { entry.bundleName = text(app.bundleURL.lastPathComponent); } catch (e) {}
+  try {
+    const bundle = app.bundleURL;
+    if (bundle !== null) {
+      entry.bundleName = text(bundle.lastPathComponent);
+      entry.bundlePath = text(bundle.path);
+    }
+  } catch (e) { entry.bundleReadFailed = true; }
   try { entry.executableName = text(app.executableURL.lastPathComponent); } catch (e) {}
   try { entry.bundleId = text(app.bundleIdentifier); } catch (e) {}
   try { entry.activationPolicy = Number(app.activationPolicy); } catch (e) {}
@@ -88,8 +96,8 @@ async function readList<T extends { pid: number }>(
 }
 
 /**
- * Every running application NSWorkspace lists that has a process, with every
- * field the script prints, in NSWorkspace order. Throws when the list cannot
+ * Every running application NSWorkspace lists that has a process, with the
+ * fields used by the list action, in NSWorkspace order. Throws when the list cannot
  * be read.
  */
 export function readRunningApps(ctx: Context): Promise<RunningApp[]> {
@@ -146,4 +154,133 @@ export async function resolveAppPids(appName: string, ctx: Context): Promise<num
     .filter((app) => namesOf(app).some((name) => fold(name) === wanted))
     .sort((a, b) => policyRank(a) - policyRank(b))
     .map((app) => app.pid);
+}
+
+const ForceQuitAppSchema = NamedAppSchema.extend({
+  pid: z.int32(), // Darwin pid_t
+  activationPolicy: z.literal([0, 1, 2]).nullable(),
+  bundlePath: z.string().nullable(),
+  bundleReadFailed: z.literal(true).optional(),
+}).refine(
+  ({ bundlePath, bundleName }) =>
+    bundlePath === null ||
+    (bundleName !== null && bundlePath.startsWith('/') && basename(bundlePath) === bundleName),
+);
+
+type ForceQuitApp = z.infer<typeof ForceQuitAppSchema>;
+
+/** Confirm case changes and parent traversal on disk only for a candidate running bundle. */
+async function matchesByPath(apps: ForceQuitApp[], path: string, signal: AbortSignal) {
+  const normalized = resolve(path).normalize('NFC');
+  const wanted = fold(normalized);
+  const candidates = apps.filter(
+    (app) => app.bundlePath && applicationName(app) && fold(app.bundlePath) === wanted,
+  );
+  const exact = candidates.filter((app) => app.bundlePath?.normalize('NFC') === normalized);
+  if (!candidates.length || (exact.length && !path.includes('/../'))) return exact;
+  signal.throwIfAborted();
+  try {
+    const canonical = (await realpath(path)).normalize('NFC');
+    return candidates.filter((app) => app.bundlePath?.normalize('NFC') === canonical);
+  } catch (err) {
+    signal.throwIfAborted();
+    if (err instanceof Error && err.name === 'AbortError') throw err;
+    if (err instanceof Error && 'code' in err && err.code === 'ENOENT') return [];
+    throw internalError(
+      'Could not verify the spelling of the running application path.',
+      undefined,
+      { cause: err },
+    );
+  }
+}
+
+/**
+ * The bundle name from list takes precedence over aliases. A nested helper
+ * sharing a parent name can outlive its parent. Require the helper's own
+ * distinct bundle name or full path in that case.
+ */
+function matchesByName(apps: ForceQuitApp[], appName: string) {
+  const wanted = fold(appName);
+  const listed: ForceQuitApp[] = [];
+  const accessories: ForceQuitApp[] = [];
+  const other: ForceQuitApp[] = [];
+  let uncertain = false;
+  for (const app of apps) {
+    const name = applicationName(app);
+    const names = namesOf(app).map(fold);
+    const stem = name === null ? null : fold(name);
+    const bundle = stem !== null && (stem === wanted || `${stem}.app` === wanted);
+    if (!bundle && !names.includes(wanted)) continue;
+    if (app.bundleReadFailed || app.activationPolicy === null) {
+      uncertain = true;
+      continue;
+    }
+    if (name === null) continue;
+    if (app.activationPolicy === 0 && bundle) {
+      listed.push(app);
+      continue;
+    }
+    if (app.activationPolicy !== 0) {
+      if (!app.bundlePath) {
+        uncertain = true;
+        continue;
+      }
+      if (!bundle && app.activationPolicy === 2) continue;
+      const parents = fold(dirname(app.bundlePath))
+        .split('/')
+        .filter((part) => part.endsWith('.app'));
+      if (parents.some((parent) => parent === wanted || parent === `${wanted}.app`)) continue;
+      if (
+        !bundle &&
+        parents.some((parent) => names.includes(parent.slice(0, -4)) || names.includes(parent))
+      ) {
+        continue;
+      }
+      // Two menu bar apps can share a localized name (Siri and Siri AI).
+      if (bundle && app.activationPolicy === 1) {
+        accessories.push(app);
+        continue;
+      }
+    }
+    other.push(app);
+  }
+  if (listed.length) {
+    const exact = listed.filter(
+      (app) => applicationName(app) === appName || app.bundleName === appName,
+    );
+    return exact.length ? exact : listed;
+  }
+  if (uncertain) {
+    throw internalError('NSWorkspace could not identify a matching running application.');
+  }
+  return accessories.length ? accessories : other;
+}
+
+/** A destructive action requires a single unambiguous process from NSWorkspace. */
+export async function resolveForceQuitPid(
+  appName: string,
+  ctx: Context,
+): Promise<number | undefined> {
+  const apps = await readList(ForceQuitAppSchema, ctx);
+  const [first, second] = appName.startsWith('/')
+    ? await matchesByPath(apps, appName, ctx.signal)
+    : matchesByName(apps, appName);
+  ctx.signal.throwIfAborted();
+  if (second) {
+    throw invalidParams('app_name matches more than one running application.', {
+      reason: 'invalid_arguments',
+      recovery: {
+        hint: 'Pass a unique name or absolute .app path as app_name. If several processes share both, use Activity Monitor.',
+      },
+    });
+  }
+  if (
+    first &&
+    (first.bundleReadFailed || apps.some((app) => app !== first && app.pid === first.pid))
+  ) {
+    throw internalError(
+      'NSWorkspace reported inconsistent application identity for the selected process.',
+    );
+  }
+  return first?.pid;
 }

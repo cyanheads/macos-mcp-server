@@ -33,6 +33,12 @@ const INVALID_ARGUMENTS = 'invalid_arguments';
  * into U+FFFD).
  */
 export function appleScriptLiteral(value: string, argName: string): string {
+  validateAppleScriptText(value, argName);
+  return `"${value.replace(/[\\"]/g, '\\$&')}"`;
+}
+
+/** Keep the same input errors for all lifecycle actions, even when a name stays in TypeScript. */
+export function validateAppleScriptText(value: string, argName: string): void {
   const nul = value.indexOf('\0');
   if (nul !== -1) {
     throw invalidParams(
@@ -56,5 +62,4 @@ export function appleScriptLiteral(value: string, argName: string): string {
       },
     );
   }
-  return `"${value.replace(/[\\"]/g, '\\$&')}"`;
 }
