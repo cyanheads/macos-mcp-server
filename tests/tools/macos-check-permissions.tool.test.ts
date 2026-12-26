@@ -1,8 +1,6 @@
 /**
  * @fileoverview Tests for macos_check_permissions tool. The permission probes
- * run through the real OsascriptService, and every subprocess — each probe's
- * osascript and the calling-process `ps` — is answered at a faked `execFile`,
- * so no probe reaches the host.
+ * run over faked subprocess and directory boundaries so none reaches the host.
  * @module tests/tools/macos-check-permissions.tool.test
  */
 
@@ -23,7 +21,15 @@ type ExecFileMock = (
   cb: (err: NodeJS.ErrnoException | null, result?: { stdout: string; stderr: string }) => void,
 ) => unknown;
 
-const { execFileMock } = vi.hoisted(() => ({ execFileMock: vi.fn<ExecFileMock>() }));
+const { execFileMock, openDirectory } = vi.hoisted(() => ({
+  execFileMock: vi.fn<ExecFileMock>(),
+  openDirectory: vi.fn(),
+}));
+
+vi.mock('node:fs/promises', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('node:fs/promises')>()),
+  opendir: openDirectory,
+}));
 
 vi.mock('node:child_process', () => ({
   execFile: execFileMock,
@@ -68,7 +74,11 @@ const abortError = () =>
  * controller, and a run whose signal has fired rejects with an AbortError, as
  * Node's execFile does.
  */
-function answer(outcomes: Outcomes, cancel?: { controller: AbortController; on: string }): void {
+function answer(
+  outcomes: Outcomes,
+  cancel?: { controller: AbortController; on: string },
+  parent = '/Applications/Ghostty.app/Contents/MacOS/ghostty\n',
+): void {
   execFileMock.mockImplementation((cmd, args, opts, cb) => {
     if (cmd === cancel?.on) cancel.controller.abort();
     if ((opts as { signal?: AbortSignal }).signal?.aborted) {
@@ -80,7 +90,7 @@ function answer(outcomes: Outcomes, cancel?: { controller: AbortController; on: 
       return { pid: 1 };
     }
     if (cmd === SYSTEM_BINARIES.ps) {
-      cb(null, { stdout: '/Applications/Ghostty.app/Contents/MacOS/ghostty\n', stderr: '' });
+      cb(null, { stdout: parent, stderr: '' });
       return { pid: 1 };
     }
     const script = args[3] ?? '';
@@ -122,17 +132,31 @@ function contentLines(result: Awaited<ReturnType<typeof runToolContract>>): stri
 
 beforeEach(() => {
   execFileMock.mockReset();
+  openDirectory.mockReset().mockResolvedValue({ close: vi.fn() });
   initOsascriptService({} as never, {} as never);
   answer(ALL_GRANTED);
 });
 
 describe('macosCheckPermissions', () => {
+  it('rejects unexpected inputs before any permission probes run', async () => {
+    const result = await runToolContract<Parameters<typeof runToolContract>[0]>(
+      macosCheckPermissions,
+      { prompt: true },
+    );
+    expect(result.structuredContent).toMatchObject({
+      error: { code: -32602, data: { reason: 'invalid_arguments' } },
+    });
+    expect(execFileMock).not.toHaveBeenCalled();
+    expect(openDirectory).not.toHaveBeenCalled();
+  });
+
   it('reports every granted check on both surfaces, and notifications as unknown', async () => {
     const result = await runToolContract(macosCheckPermissions, {});
     expect(result.isError).toBeFalsy();
     expect(result.structuredContent).toEqual({
       accessibility: true,
       screen_recording: true,
+      full_disk_access: true,
       automation_system_events: true,
       automation_finder: true,
       automation_music: true,
@@ -144,6 +168,7 @@ describe('macosCheckPermissions', () => {
     expect(lines).toContain('**Calling Process:** `ghostty`');
     expect(lines).toContain('**Accessibility:** ✓ Granted');
     expect(lines).toContain('**Screen Recording:** ✓ Granted');
+    expect(lines).toContain('**Full Disk Access:** ✓ Granted');
     expect(lines).toContain('**Automation > System Events:** ✓ Granted');
     expect(lines).toContain('**Automation > Finder:** ✓ Granted');
     expect(lines).toContain('**Automation > Music:** ✓ Granted');
@@ -151,6 +176,7 @@ describe('macosCheckPermissions', () => {
   });
 
   it('reports denied checks as false, with no unknown reason for them', async () => {
+    openDirectory.mockRejectedValueOnce(Object.assign(new Error(), { code: 'EPERM' }));
     answer({
       accessibility: '{"granted":false}',
       screenRecording: '{"granted":false}',
@@ -162,6 +188,7 @@ describe('macosCheckPermissions', () => {
     expect(result.structuredContent).toEqual({
       accessibility: false,
       screen_recording: false,
+      full_disk_access: false,
       automation_system_events: false,
       automation_finder: false,
       automation_music: false,
@@ -172,9 +199,27 @@ describe('macosCheckPermissions', () => {
     const lines = contentLines(result);
     expect(lines).toContain('**Accessibility:** ✗ Not granted');
     expect(lines).toContain('**Screen Recording:** ✗ Not granted');
+    expect(lines).toContain('**Full Disk Access:** ✗ Not granted');
     expect(lines).toContain('**Automation > System Events:** ✗ Not granted');
     expect(lines).toContain('**Automation > Finder:** ✗ Not granted');
     expect(lines).toContain('**Automation > Music:** ✗ Not granted');
+  });
+
+  it('explains an inconclusive Focus check on both surfaces without exposing the home path', async () => {
+    openDirectory.mockRejectedValueOnce(
+      Object.assign(new Error('missing /Users/private/Library/DoNotDisturb/DB'), {
+        code: 'ENOENT',
+      }),
+    );
+    const result = await runToolContract(macosCheckPermissions, {});
+    const reason = 'Could not open the Focus database directory (ENOENT).';
+    expect(result.structuredContent).toMatchObject({
+      full_disk_access: null,
+      unknown_reasons: { full_disk_access: reason },
+      accessibility: true,
+    });
+    expect(contentLines(result)).toContain(`**Full Disk Access:** Unknown — \`${reason}\``);
+    expect(JSON.stringify(result)).not.toContain('/Users/private');
   });
 
   it.each([
@@ -196,6 +241,7 @@ describe('macosCheckPermissions', () => {
       expect(result.structuredContent).toEqual({
         accessibility: true,
         screen_recording: true,
+        full_disk_access: true,
         automation_system_events: true,
         automation_finder: null,
         automation_music: true,
@@ -226,6 +272,7 @@ describe('macosCheckPermissions', () => {
       expect(result.structuredContent).toEqual({
         accessibility: true,
         screen_recording: true,
+        full_disk_access: true,
         automation_system_events: true,
         automation_finder: true,
         automation_music: null,
@@ -263,6 +310,7 @@ describe('macosCheckPermissions', () => {
       expect(result.structuredContent).toEqual({
         accessibility: true,
         screen_recording: true,
+        full_disk_access: true,
         automation_system_events: null,
         automation_finder: true,
         automation_music: true,
@@ -293,6 +341,7 @@ describe('macosCheckPermissions', () => {
     expect(result.structuredContent).toEqual({
       accessibility: null,
       screen_recording: null,
+      full_disk_access: true,
       automation_system_events: null,
       automation_finder: null,
       automation_music: null,
@@ -346,6 +395,7 @@ describe('macosCheckPermissions', () => {
       const result = {
         accessibility: null,
         screen_recording: null,
+        full_disk_access: null,
         automation_system_events: null,
         automation_finder: null,
         automation_music: null,
@@ -353,6 +403,7 @@ describe('macosCheckPermissions', () => {
         unknown_reasons: {
           accessibility: `a ${value}`,
           screen_recording: `s ${value}`,
+          full_disk_access: `d ${value}`,
           automation_system_events: `e ${value}`,
           automation_finder: `f ${value}`,
           automation_music: `m ${value}`,
@@ -366,13 +417,13 @@ describe('macosCheckPermissions', () => {
       expect(commonMarkBlocks(text)).toEqual([
         'macOS Permission Status',
         `Calling Process: ${value}`,
-        `Accessibility: Unknown — a ${value}\nScreen Recording: Unknown — s ${value}\nAutomation > System Events: Unknown — e ${value}\nAutomation > Finder: Unknown — f ${value}\nAutomation > Music: Unknown — m ${value}\nNotifications: Unknown — n ${value}`,
+        `Accessibility: Unknown — a ${value}\nScreen Recording: Unknown — s ${value}\nFull Disk Access: Unknown — d ${value}\nAutomation > System Events: Unknown — e ${value}\nAutomation > Finder: Unknown — f ${value}\nAutomation > Music: Unknown — m ${value}\nNotifications: Unknown — n ${value}`,
         'To grant missing permissions: System Settings > Privacy & Security > [permission type]',
       ]);
     },
   );
 
-  it('runs each probe once as an osascript JXA process, then ps by absolute path, and sends no Apple event to another app', async () => {
+  it('runs each Apple preflight once, then ps by absolute path, and sends no Apple event to another app', async () => {
     await runToolContract(macosCheckPermissions, {});
     expect(execFileMock.mock.calls.map((c) => [c[0], c[1].slice(0, 3)])).toEqual([
       [SYSTEM_BINARIES.osascript, ['-l', 'JavaScript', '-e']],
@@ -386,6 +437,17 @@ describe('macosCheckPermissions', () => {
     for (const script of scripts) expect(script).not.toMatch(/Application\(|tell application/);
     // System Events is asked about by bundle identifier, which neither launches it nor sends it anything.
     expect(scripts.filter((s) => s.includes('com.apple.systemevents'))).toHaveLength(1);
+  });
+
+  it.each([
+    ['node\n', 'node'],
+    ['', 'unknown'],
+    ['  \n', 'unknown'],
+  ])('reports a process name or unknown when ps prints %j', async (parent, expected) => {
+    answer(ALL_GRANTED, undefined, parent);
+    const result = await runToolContract(macosCheckPermissions, {});
+    expect(result.structuredContent).toMatchObject({ calling_process: expected });
+    expect(contentLines(result)).toContain(`**Calling Process:** \`${expected}\``);
   });
 
   it('passes the caller’s signal to ps beside its own timeout', async () => {

@@ -1,13 +1,14 @@
 /**
- * @fileoverview Prompt-free macOS permission checks. Each one calls Apple's own
- * preflight function through JXA (`ObjC.bindFunction`) in its own osascript
- * process. None sends an Apple event to another app, launches one, captures the
- * screen, or can show a permission prompt, and a check that cannot tell says why
- * instead of guessing.
+ * @fileoverview Prompt-free macOS permission checks. Full Disk Access uses the
+ * Focus database directory. The other probes call Apple's preflight functions
+ * through JXA, each in its own osascript process.
  * @module services/permissions/permission-probes
  */
 
+import type { Dir } from 'node:fs';
+import { opendir } from 'node:fs/promises';
 import { type Context, z } from '@cyanheads/mcp-ts-core';
+import { focusDatabaseDirectory, focusErrorCode } from '@/services/focus/focus-database.js';
 import { getOsascriptService } from '@/services/osascript/osascript-service.js';
 import { parseJsonOutput } from '@/utils/parse-json-output.js';
 
@@ -17,9 +18,7 @@ import { parseJsonOutput } from '@/utils/parse-json-output.js';
  * never asked, since Apple's checks do not tell the two apart.
  */
 export type PermissionCheck =
-  | { status: 'granted' }
-  | { status: 'denied' }
-  | { status: 'unknown'; reason: string };
+  { status: 'granted' } | { status: 'denied' } | { status: 'unknown'; reason: string };
 
 /** Each probe answers in under 100 ms; this bounds a stuck osascript process. */
 const PROBE_TIMEOUT_MS = 5_000;
@@ -128,6 +127,29 @@ async function runProbe<T>(
   return output === undefined
     ? unknown(`the check printed unexpected output: ${JSON.stringify(stdout)}`)
     : classify(output);
+}
+
+/**
+ * Probe the directory the Focus tools need without enumerating it or reading
+ * personal data. Only a refusal to open it says anything about the grant.
+ * opendir cannot take a signal, so close the handle even if cancelled mid-open.
+ */
+export async function checkFullDiskAccess({ signal }: Context): Promise<PermissionCheck> {
+  signal.throwIfAborted();
+  let directory: Dir | undefined;
+  try {
+    directory = await opendir(focusDatabaseDirectory());
+    await directory.close();
+  } catch (err) {
+    signal.throwIfAborted();
+    const code = focusErrorCode(err);
+    if (!directory && code === 'EPERM') return { status: 'denied' };
+    return unknown(
+      `Could not ${directory ? 'close' : 'open'} the Focus database directory${code ? ` (${code})` : ''}.`,
+    );
+  }
+  signal.throwIfAborted();
+  return { status: 'granted' };
 }
 
 /** Accessibility, from `AXIsProcessTrusted()`. */

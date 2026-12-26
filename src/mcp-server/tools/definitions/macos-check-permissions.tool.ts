@@ -1,15 +1,17 @@
 /**
- * @fileoverview Permission check tool — reports Accessibility, Screen Recording, Automation > System Events, Automation > Finder, Automation > Music, and Notification status from Apple's prompt-free checks.
+ * @fileoverview Prompt-free permission checks for macOS controls and Focus reads.
  * @module mcp-server/tools/definitions/macos-check-permissions
  */
 
 import { execFile as execFileCallback } from 'node:child_process';
+import { basename } from 'node:path';
 import { promisify } from 'node:util';
 import { tool, z } from '@cyanheads/mcp-ts-core';
 import { SYSTEM_BINARIES } from '@/services/binaries/binary-paths.js';
 import {
   checkAccessibility,
   checkAutomation,
+  checkFullDiskAccess,
   checkScreenRecording,
   type PermissionCheck,
 } from '@/services/permissions/permission-probes.js';
@@ -28,8 +30,7 @@ async function getCallingProcess(signal: AbortSignal): Promise<string> {
       timeout: 3_000,
       signal,
     });
-    const comm = (result.stdout ?? '').trim();
-    return comm.split('/').pop() ?? (comm || 'unknown');
+    return basename(result.stdout.trim()) || 'unknown';
   } catch (err: unknown) {
     if (signal.aborted) throw err;
     return 'unknown';
@@ -47,7 +48,7 @@ const reasonEntry = <K extends string>(key: K, check: PermissionCheck) =>
 export const macosCheckPermissions = tool('macos_check_permissions', {
   title: 'Check macOS Permissions',
   description:
-    "Reports which macOS permissions this server relies on are granted to the calling process, read from Apple's prompt-free checks: Accessibility (every macos_manage_windows action, list included; macos_manage_apps hide and show, and the window_title frontmost reads; the ⌃⌘Q keystroke macos_control_system lock sends before it falls back to the screen saver), Screen Recording (screenshots), Automation > System Events (macos_control_appearance; every macos_manage_windows action; macos_manage_apps frontmost, force_quit, hide, and show; the macos_control_system lock keystroke), Automation > Finder (macos_manage_finder frontmost_path, get_selection, and trash), and Automation > Music (macos_control_music). No check sends an Apple event to another app, launches one, captures the screen, or can show a permission prompt. Each field is true when granted, false when not, and null when the check cannot tell, with the reason in unknown_reasons: an Automation field reads null until macOS has asked for consent and while its app is not running. System Events starts when a call scripts it and quits once idle, so automation_system_events reads null until such a call and again once System Events has quit; it answers right after an app, window, appearance, or lock call. Notifications is always null, since macOS offers no prompt-free check for it. Call this before operations that need these permissions.",
+    "Check the server host's permissions without prompting. Accessibility covers all macos_manage_windows actions including list, macos_manage_apps hide and show, the window_title read in frontmost, and the ⌃⌘Q keystroke macos_control_system lock tries before its screen saver fallback. Screen Recording covers screenshots. Full Disk Access checks the Focus directory used by macos_manage_focus get and list. Automation > System Events covers macos_control_appearance, every macos_manage_windows action, macos_manage_apps frontmost, hide and show, and the lock keystroke. Automation > Finder covers macos_manage_finder frontmost_path, get_selection and trash. Automation > Music covers macos_control_music. No check sends an Apple event, launches an app or captures the screen. A null field has a reason in unknown_reasons. Automation is unknown before consent has been requested or while the target is stopped. System Events starts when scripted and quits when idle, so check it just after a call that scripts it. Notifications is always null because macOS offers no prompt-free check.",
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: z.object({}),
   output: z.object({
@@ -62,6 +63,12 @@ export const macosCheckPermissions = tool('macos_check_permissions', {
       .nullable()
       .describe(
         'True when Screen Recording is granted, false when it is not (denied or never asked), null when the check could not run (see unknown_reasons.screen_recording).',
+      ),
+    full_disk_access: z
+      .boolean()
+      .nullable()
+      .describe(
+        'True when the server can open the Focus database directory for reading, false when macOS refuses the open (EPERM), null for other failures. A readable directory does not guarantee readable or valid Focus files.',
       ),
     automation_system_events: z
       .boolean()
@@ -91,6 +98,7 @@ export const macosCheckPermissions = tool('macos_check_permissions', {
       .object({
         accessibility: z.string().optional().describe('Why accessibility is null.'),
         screen_recording: z.string().optional().describe('Why screen_recording is null.'),
+        full_disk_access: z.string().optional().describe('Why full_disk_access is null.'),
         automation_system_events: z
           .string()
           .optional()
@@ -104,7 +112,9 @@ export const macosCheckPermissions = tool('macos_check_permissions', {
       ),
     calling_process: z
       .string()
-      .describe('Name of the process that launched this server (e.g. "ghostty", "node").'),
+      .describe(
+        'Name of the process that launched this server (e.g. "ghostty", "node"), or "unknown" if unavailable.',
+      ),
   }),
 
   async handler(_input, ctx) {
@@ -112,6 +122,7 @@ export const macosCheckPermissions = tool('macos_check_permissions', {
     const [
       accessibility,
       screen_recording,
+      full_disk_access,
       automation_system_events,
       automation_finder,
       automation_music,
@@ -119,6 +130,7 @@ export const macosCheckPermissions = tool('macos_check_permissions', {
     ] = await Promise.all([
       checkAccessibility(ctx),
       checkScreenRecording(ctx),
+      checkFullDiskAccess(ctx),
       checkAutomation('System Events', ctx),
       checkAutomation('Finder', ctx),
       checkAutomation('Music', ctx),
@@ -128,6 +140,7 @@ export const macosCheckPermissions = tool('macos_check_permissions', {
     return {
       accessibility: fieldValue(accessibility),
       screen_recording: fieldValue(screen_recording),
+      full_disk_access: fieldValue(full_disk_access),
       automation_system_events: fieldValue(automation_system_events),
       automation_finder: fieldValue(automation_finder),
       automation_music: fieldValue(automation_music),
@@ -135,6 +148,7 @@ export const macosCheckPermissions = tool('macos_check_permissions', {
       unknown_reasons: {
         ...reasonEntry('accessibility', accessibility),
         ...reasonEntry('screen_recording', screen_recording),
+        ...reasonEntry('full_disk_access', full_disk_access),
         ...reasonEntry('automation_system_events', automation_system_events),
         ...reasonEntry('automation_finder', automation_finder),
         ...reasonEntry('automation_music', automation_music),
@@ -157,6 +171,7 @@ export const macosCheckPermissions = tool('macos_check_permissions', {
       '',
       `**Accessibility:** ${show(result.accessibility, reasons.accessibility)}`,
       `**Screen Recording:** ${show(result.screen_recording, reasons.screen_recording)}`,
+      `**Full Disk Access:** ${show(result.full_disk_access, reasons.full_disk_access)}`,
       `**Automation > System Events:** ${show(result.automation_system_events, reasons.automation_system_events)}`,
       `**Automation > Finder:** ${show(result.automation_finder, reasons.automation_finder)}`,
       `**Automation > Music:** ${show(result.automation_music, reasons.automation_music)}`,

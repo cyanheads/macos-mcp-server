@@ -15,6 +15,7 @@ import {
 } from '@cyanheads/mcp-ts-core/errors';
 import { suppliedArg, withActionRequirements } from '@/mcp-server/tools/action-requirements.js';
 import { SYSTEM_BINARIES } from '@/services/binaries/binary-paths.js';
+import { focusDatabaseDirectory, focusErrorCode } from '@/services/focus/focus-database.js';
 import { execFailureDetail } from '@/utils/exec-failure.js';
 import { markdownLiteral } from '@/utils/markdown-literal.js';
 import { parseJsonOutput } from '@/utils/parse-json-output.js';
@@ -42,16 +43,15 @@ type FocusFileRead =
  */
 async function readFocusFile(file: FocusFile, signal: AbortSignal): Promise<FocusFileRead> {
   try {
-    const text = await readFile(`${process.env.HOME}/Library/DoNotDisturb/DB/${file}`, {
+    const text = await readFile(`${focusDatabaseDirectory()}/${file}`, {
       encoding: 'utf-8',
       signal,
     });
     return { kind: 'read', text };
   } catch (err: unknown) {
     if (signal.aborted) throw err;
-    const { code } = err as { code?: unknown };
-    if (code === 'EPERM') return { kind: 'denied' };
-    return { kind: 'failed', code: typeof code === 'string' ? code : undefined };
+    const code = focusErrorCode(err);
+    return code === 'EPERM' ? { kind: 'denied' } : { kind: 'failed', code };
   }
 }
 

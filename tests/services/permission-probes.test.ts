@@ -24,7 +24,15 @@ type ExecFileMock = (
   cb: (err: NodeJS.ErrnoException | null, result?: { stdout: string; stderr: string }) => void,
 ) => unknown;
 
-const { execFileMock } = vi.hoisted(() => ({ execFileMock: vi.fn<ExecFileMock>() }));
+const { execFileMock, openDirectory } = vi.hoisted(() => ({
+  execFileMock: vi.fn<ExecFileMock>(),
+  openDirectory: vi.fn<() => Promise<{ close: () => Promise<void> }>>(),
+}));
+
+vi.mock('node:fs/promises', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('node:fs/promises')>()),
+  opendir: openDirectory,
+}));
 
 vi.mock('node:child_process', () => ({
   execFile: execFileMock,
@@ -36,6 +44,7 @@ import {
   type AutomationTarget,
   checkAccessibility,
   checkAutomation,
+  checkFullDiskAccess,
   checkScreenRecording,
   type PermissionCheck,
 } from '@/services/permissions/permission-probes.js';
@@ -67,6 +76,7 @@ const SCRIPT_FAILED: Exit = {
 
 beforeEach(() => {
   execFileMock.mockReset();
+  openDirectory.mockReset();
   initOsascriptService({} as never, {} as never);
 });
 
@@ -240,7 +250,78 @@ describe.each<{ app: AutomationTarget; notAsked: string; notRunning: string }>([
   );
 });
 
-describe('every check', () => {
+describe('checkFullDiskAccess', () => {
+  it('only opens and closes the Focus database directory', async () => {
+    const close = vi.fn(async () => {});
+    openDirectory.mockResolvedValue({ close });
+    vi.stubEnv('HOME', '/tmp/focus-probe');
+    try {
+      await expect(checkFullDiskAccess(createMockContext())).resolves.toEqual({
+        status: 'granted',
+      });
+      expect(openDirectory.mock.calls).toEqual([['/tmp/focus-probe/Library/DoNotDisturb/DB']]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(close).toHaveBeenCalledOnce();
+    expect(execFileMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['ENOENT', 'EACCES', 'ENOTDIR', 'EIO', undefined])(
+    'reports an inconclusive open (%s) without returning the filesystem message',
+    async (code) => {
+      openDirectory.mockRejectedValue(Object.assign(new Error('/Users/private'), { code }));
+      const reason = code
+        ? `Could not open the Focus database directory (${code}).`
+        : 'Could not open the Focus database directory.';
+      await expect(checkFullDiskAccess(createMockContext())).resolves.toEqual({
+        status: 'unknown',
+        reason,
+      });
+    },
+  );
+
+  it('distinguishes a denied open from a failed close', async () => {
+    const denied = Object.assign(new Error(), { code: 'EPERM' });
+    openDirectory.mockRejectedValueOnce(denied);
+    await expect(checkFullDiskAccess(createMockContext())).resolves.toEqual({ status: 'denied' });
+    openDirectory.mockResolvedValue({ close: vi.fn().mockRejectedValue(denied) });
+    await expect(checkFullDiskAccess(createMockContext())).resolves.toEqual({
+      status: 'unknown',
+      reason: 'Could not close the Focus database directory (EPERM).',
+    });
+  });
+
+  it('does not start a cancelled probe', async () => {
+    const signal = AbortSignal.abort();
+    await expect(checkFullDiskAccess(createMockContext({ signal }))).rejects.toBe(signal.reason);
+    expect(openDirectory).not.toHaveBeenCalled();
+  });
+
+  it('propagates AbortError from the filesystem', async () => {
+    const error = Object.assign(new Error(), { name: 'AbortError' });
+    openDirectory.mockRejectedValue(error);
+    await expect(checkFullDiskAccess(createMockContext())).rejects.toBe(error);
+  });
+
+  it.each(['opened', 'refused'])(
+    'propagates cancellation when the directory was %s',
+    async (outcome) => {
+      const controller = new AbortController();
+      const close = vi.fn(async () => {});
+      openDirectory.mockImplementation(async () => {
+        controller.abort();
+        if (outcome === 'refused') throw Object.assign(new Error(), { code: 'EPERM' });
+        return { close };
+      });
+      const ctx = createMockContext({ signal: controller.signal });
+      await expect(checkFullDiskAccess(ctx)).rejects.toBe(controller.signal.reason);
+      expect(close).toHaveBeenCalledTimes(outcome === 'opened' ? 1 : 0);
+    },
+  );
+});
+
+describe('every JXA check', () => {
   it('neither addresses nor launches another app, captures the screen, nor calls a prompting API', async () => {
     prints('{"granted":true}');
     for (const { check } of CHECKS) await check(createMockContext());
