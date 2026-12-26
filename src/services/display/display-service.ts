@@ -186,8 +186,7 @@ type ParsedDisplay = Omit<DisplayInfo, 'index' | 'scale_factor'> & { displayId: 
 
 /** The NSScreen read: each screen's number and scale factor in order, or why they could not be read. */
 type ScreenRead =
-  | { ok: true; screens: z.infer<typeof ScreensSchema> }
-  | { ok: false; detail: string };
+  { ok: true; screens: z.infer<typeof ScreensSchema> } | { ok: false; detail: string };
 
 /**
  * Bounds the NSScreen read, including any wait for System Events process

@@ -54,9 +54,7 @@ type ToolResult = Awaited<ReturnType<typeof runToolContract>>;
 
 /** A track as the fake Music holds it; `throws` makes every read of it fail with that errorNumber. */
 type FakeTrack =
-  | { name: string; artist: string | null; album: string | null }
-  | { throws: number }
-  | null;
+  { name: string; artist: string | null; album: string | null } | { throws: number } | null;
 
 interface FakeMusicState {
   /** A property whose read fails with this errorNumber, as a denied Apple event does. */
