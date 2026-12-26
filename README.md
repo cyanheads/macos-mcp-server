@@ -7,13 +7,13 @@
 
 <div align="center">
 
-[![Version](https://img.shields.io/badge/Version-0.5.0-blue.svg?style=flat-square)](./CHANGELOG.md) [![License](https://img.shields.io/badge/License-Apache%202.0-orange.svg?style=flat-square)](./LICENSE) [![MCP SDK](https://img.shields.io/badge/MCP%20SDK-^2.4.0-green.svg?style=flat-square)](https://modelcontextprotocol.io/) [![npm](https://img.shields.io/npm/v/@cyanheads/macos-mcp-server?style=flat-square&logo=npm&logoColor=white)](https://www.npmjs.com/package/@cyanheads/macos-mcp-server) [![TypeScript](https://img.shields.io/badge/TypeScript-^7.0.2-3178C6.svg?style=flat-square)](https://www.typescriptlang.org/) [![Bun](https://img.shields.io/badge/Bun->=1.4.4-blueviolet.svg?style=flat-square)](https://bun.sh/)
+[![Version](https://img.shields.io/badge/Version-0.5.0-blue.svg?style=flat-square)](./CHANGELOG.md) [![License](https://img.shields.io/badge/License-Apache%202.0-orange.svg?style=flat-square)](./LICENSE) [![MCP SDK](https://img.shields.io/badge/MCP%20SDK-^2.5.0-green.svg?style=flat-square)](https://modelcontextprotocol.io/) [![npm](https://img.shields.io/npm/v/@cyanheads/macos-mcp-server?style=flat-square&logo=npm&logoColor=white)](https://www.npmjs.com/package/@cyanheads/macos-mcp-server) [![TypeScript](https://img.shields.io/badge/TypeScript-^7.1.2-3178C6.svg?style=flat-square)](https://www.typescriptlang.org/) [![Bun](https://img.shields.io/badge/Bun->=1.4.4-blueviolet.svg?style=flat-square)](https://bun.sh/)
 
 </div>
 
 <div align="center">
 
-[![Install in Claude Desktop](https://img.shields.io/badge/Install_in-Claude_Desktop-D97757?style=for-the-badge&logo=anthropic&logoColor=white)](https://github.com/cyanheads/macos-mcp-server/releases/latest/download/macos-mcp-server.mcpb) [![Install in Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=macos-mcp-server&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIkBjeWFuaGVhZHMvbWFjb3MtbWNwLXNlcnZlciJdfQ==) [![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_Server-0098FF?style=for-the-badge&logo=visualstudiocode&logoColor=white)](https://vscode.dev/redirect?url=vscode:mcp/install?%7B%22name%22%3A%22macos-mcp-server%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22%40cyanheads%2Fmacos-mcp-server%22%5D%7D)
+[![Install in Claude Desktop](https://img.shields.io/badge/Install_in-Claude_Desktop-D97757?style=for-the-badge&logo=anthropic&logoColor=white)](https://github.com/cyanheads/macos-mcp-server/releases/latest/download/macos-mcp-server.mcpb) [![Install in Codex](https://img.shields.io/badge/Install_in-Codex-000000?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU%2BT3BlbkFJPC90aXRsZT48cGF0aCBmaWxsPSJ3aGl0ZSIgZD0iTTIyLjI4MTkgOS44MjExYTUuOTg0NyA1Ljk4NDcgMCAwIDAtLjUxNTctNC45MTA4IDYuMDQ2MiA2LjA0NjIgMCAwIDAtNi41MDk4LTIuOUE2LjA2NTEgNi4wNjUxIDAgMCAwIDQuOTgwNyA0LjE4MThhNS45ODQ3IDUuOTg0NyAwIDAgMC0zLjk5NzcgMi45IDYuMDQ2MiA2LjA0NjIgMCAwIDAgLjc0MjcgNy4wOTY2IDUuOTggNS45OCAwIDAgMCAuNTExIDQuOTEwNyA2LjA1MSA2LjA1MSAwIDAgMCA2LjUxNDYgMi45MDAxQTUuOTg0NyA1Ljk4NDcgMCAwIDAgMTMuMjU5OSAyNGE2LjA1NTcgNi4wNTU3IDAgMCAwIDUuNzcxOC00LjIwNTggNS45ODk0IDUuOTg5NCAwIDAgMCAzLjk5NzctMi45MDAxIDYuMDU1NyA2LjA1NTcgMCAwIDAtLjc0NzUtNy4wNzI5em0tOS4wMjIgMTIuNjA4MWE0LjQ3NTUgNC40NzU1IDAgMCAxLTIuODc2NC0xLjA0MDhsLjE0MTktLjA4MDQgNC43NzgzLTIuNzU4MmEuNzk0OC43OTQ4IDAgMCAwIC4zOTI3LS42ODEzdi02LjczNjlsMi4wMiAxLjE2ODZhLjA3MS4wNzEgMCAwIDEgLjAzOC4wNTJ2NS41ODI2YTQuNTA0IDQuNTA0IDAgMCAxLTQuNDk0NSA0LjQ5NDR6bS05LjY2MDctNC4xMjU0YTQuNDcwOCA0LjQ3MDggMCAwIDEtLjUzNDYtMy4wMTM3bC4xNDIuMDg1MiA0Ljc4MyAyLjc1ODJhLjc3MTIuNzcxMiAwIDAgMCAuNzgwNiAwbDUuODQyOC0zLjM2ODV2Mi4zMzI0YS4wODA0LjA4MDQgMCAwIDEtLjAzMzIuMDYxNUw5Ljc0IDE5Ljk1MDJhNC40OTkyIDQuNDk5MiAwIDAgMS02LjE0MDgtMS42NDY0ek0yLjM0MDggNy44OTU2YTQuNDg1IDQuNDg1IDAgMCAxIDIuMzY1NS0xLjk3MjhWMTEuNmEuNzY2NC43NjY0IDAgMCAwIC4zODc5LjY3NjVsNS44MTQ0IDMuMzU0My0yLjAyMDEgMS4xNjg1YS4wNzU3LjA3NTcgMCAwIDEtLjA3MSAwbC00LjgzMDMtMi43ODY1QTQuNTA0IDQuNTA0IDAgMCAxIDIuMzQwOCA3Ljg3MnptMTYuNTk2MyAzLjg1NThMMTMuMTAzOCA4LjM2NCAxNS4xMTkyIDcuMmEuMDc1Ny4wNzU3IDAgMCAxIC4wNzEgMGw0LjgzMDMgMi43OTEzYTQuNDk0NCA0LjQ5NDQgMCAwIDEtLjY3NjUgOC4xMDQydi01LjY3NzJhLjc5Ljc5IDAgMCAwLS40MDctLjY2N3ptMi4wMTA3LTMuMDIzMWwtLjE0Mi0uMDg1Mi00Ljc3MzUtMi43ODE4YS43NzU5Ljc3NTkgMCAwIDAtLjc4NTQgMEw5LjQwOSA5LjIyOTdWNi44OTc0YS4wNjYyLjA2NjIgMCAwIDEgLjAyODQtLjA2MTVsNC44MzAzLTIuNzg2NmE0LjQ5OTIgNC40OTkyIDAgMCAxIDYuNjgwMiA0LjY2ek04LjMwNjUgMTIuODYzbC0yLjAyLTEuMTYzOGEuMDgwNC4wODA0IDAgMCAxLS4wMzgtLjA1NjdWNi4wNzQyYTQuNDk5MiA0LjQ5OTIgMCAwIDEgNy4zNzU3LTMuNDUzN2wtLjE0Mi4wODA1TDguNzA0IDUuNDU5YS43OTQ4Ljc5NDggMCAwIDAtLjM5MjcuNjgxM3ptMS4wOTc2LTIuMzY1NGwyLjYwMi0xLjQ5OTggMi42MDY5IDEuNDk5OHYyLjk5OTRsLTIuNTk3NCAxLjQ5OTctMi42MDY3LTEuNDk5N1oiLz48L3N2Zz4%3D)](https://developers.openai.com/codex/mcp) [![Install in GitHub Copilot](https://img.shields.io/badge/Install_in-GitHub_Copilot-000000?style=for-the-badge&logo=githubcopilot&logoColor=white)](https://vscode.dev/redirect?url=vscode:mcp/install?%7B%22name%22%3A%22macos-mcp-server%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22%40cyanheads%2Fmacos-mcp-server%22%5D%7D)
 
 [![Framework](https://img.shields.io/badge/Built%20on-@cyanheads/mcp--ts--core-67E8F9?style=flat-square)](https://www.npmjs.com/package/@cyanheads/mcp-ts-core)
 
@@ -32,7 +32,7 @@ Control your Mac from an agent: launch, quit, and arrange apps and windows, swit
 | Tool | Description |
 |:-----|:------------|
 | `macos_get_info` | System snapshot: battery level and charging status, power source, Wi-Fi association and network name, hostname, macOS version, uptime, and display count; a failed probe leaves its field null and named in `unavailable` |
-| `macos_check_permissions` | Reports Accessibility, Screen Recording, Automation > System Events, Automation > Finder, and Automation > Music status for the calling process from Apple's prompt-free checks — null with a reason when a check can't tell |
+| `macos_check_permissions` | Checks Accessibility, Screen Recording, Full Disk Access for Focus, and Automation for System Events, Finder, and Music without prompting. Reports `null` with a reason when a check is inconclusive |
 | `macos_manage_apps` | List running apps (with the `app_name` the lifecycle actions take), get the frontmost app, launch, quit, force-quit, hide, or show applications |
 | `macos_manage_windows` | List, focus, move, resize, move_resize, minimize, fullscreen, or close windows across all visible apps |
 | `macos_control_volume` | Get or set system output volume (0–100) and mute state |
@@ -71,9 +71,10 @@ Resource data is also accessible via `macos_get_info`, `macos_control_audio` (`a
 
 ### `macos_check_permissions` <sub>tool</sub>
 
-- Reports **Accessibility** (every `macos_manage_windows` action, `list` included; `macos_manage_apps` `hide` and `show`, and the `window_title` `frontmost` reads; the ⌃⌘Q keystroke `macos_control_system` `lock` sends before it falls back to the screen saver), **Screen Recording** (every `macos_take_screenshot` target), **Automation > System Events** (`macos_control_appearance`; every `macos_manage_windows` action; `macos_manage_apps` `frontmost`, `force_quit`, `hide`, and `show`; the `macos_control_system` `lock` keystroke), **Automation > Finder** (`macos_manage_finder` `frontmost_path`, `get_selection`, and `trash`), and **Automation > Music** (`macos_control_music`) from Apple's prompt-free checks: `AXIsProcessTrusted`, `CGPreflightScreenCaptureAccess`, and `AEDeterminePermissionToAutomateTarget` with prompting off
+- Reports **Accessibility** (every `macos_manage_windows` action, `list` included; `macos_manage_apps` `hide` and `show`, and the `window_title` `frontmost` reads; the ⌃⌘Q keystroke `macos_control_system` `lock` sends before it falls back to the screen saver), **Screen Recording** (every `macos_take_screenshot` target), **Automation > System Events** (`macos_control_appearance`; every `macos_manage_windows` action; `macos_manage_apps` `frontmost`, `hide`, and `show`; the `macos_control_system` `lock` keystroke), **Automation > Finder** (`macos_manage_finder` `frontmost_path`, `get_selection`, and `trash`), and **Automation > Music** (`macos_control_music`) from Apple's prompt-free checks: `AXIsProcessTrusted`, `CGPreflightScreenCaptureAccess`, and `AEDeterminePermissionToAutomateTarget` with prompting off
+- **Full Disk Access** (`full_disk_access`) checks whether the server can open `~/Library/DoNotDisturb/DB` for reading. It closes the directory without listing it or reading any Focus files. A successful check returns `true`, a refusal to open it (`EPERM`) returns `false`, and other failures return `null`. A readable directory can still contain missing or invalid files
 - Each field is `true`, `false`, or `null` when the check can't tell; `unknown_reasons` names why each `null` is unknown. Automation > System Events, Automation > Finder, and Automation > Music read `null` until macOS has asked for consent and while that app isn't running; System Events starts when a call scripts it and quits once idle, so its `null` while it isn't running says nothing about the grant. **Notifications** is always `null`: macOS has no prompt-free check for it
-- Returns the calling process name (e.g. `"ghostty"`, `"node"`) so you know which process to grant permissions for
+- `calling_process` names the parent process (e.g. `ghostty` or `node`), or `unknown` if the lookup fails or returns no name
 - Read-only — no check sends an Apple event to another app, launches one, captures the screen, or can show a permission prompt
 - Run this first when debugging why another tool is failing
 
@@ -84,9 +85,10 @@ Resource data is also accessible via `macos_get_info`, `macos_control_audio` (`a
 - `list` — running apps with a Dock icon, read from NSWorkspace: no permission, no Apple event. Each carries `name` (the executable name, e.g. `firefox` for Firefox), `app_name` (the `.app` bundle name without `.app`, e.g. `Visual Studio Code`, the name `quit`, `force_quit`, `hide`, and `show` take; `null` for an app with no `.app` bundle), bundle ID, PID, `visible` (not hidden), and `frontmost` (active)
 - `frontmost` — name, bundle ID, PID, and frontmost window title of the active app; scripts System Events, so it needs Automation > System Events, and Accessibility for `window_title`
 - `launch` — open or activate by `app_name` or `bundle_id`; `hidden=true` starts in the background
-- `quit` (graceful AppleScript quit) vs. `force_quit` (SIGKILL, no save prompt)
-- `hide` / `show` — toggle visibility; require Accessibility; `hide`, `show`, and `force_quit` script System Events and need Automation > System Events
-- `quit`, `force_quit`, `hide`, and `show` first check that the app is running — resolved by application name the way `tell application` does (`"Visual Studio Code"` finds the `Code` process), without launching it — and return `not_running` when it isn't
+- `quit` asks the app to quit gracefully using AppleScript. `force_quit` looks up the running app in NSWorkspace and sends SIGKILL without a save prompt. It sends no Apple event and needs no Automation grant
+- For `force_quit`, prefer the listed `app_name`. Bundle names ignore case and can include `.app`. Regular and accessory apps also match localized and executable names, except when a helper shares a name with its parent. If several apps match equally, the call returns `invalid_arguments` without sending a signal. An absolute bundle path can distinguish separate copies. If they share a path, use Activity Monitor
+- `hide` / `show` toggle visibility through System Events and require both Accessibility and Automation > System Events
+- `quit`, `force_quit`, `hide`, and `show` check for a running app without launching it and return `not_running` on a miss. Use the `app_name` from `list` even if it differs from the process name (`Visual Studio Code` runs as `Code`)
 - Typed errors: `app_not_found` (`launch` of an app that isn't installed), `no_frontmost_app` (System Events reports no frontmost process), `not_running`, `accessibility_required`
 
 ---
@@ -189,7 +191,7 @@ Resource data is also accessible via `macos_get_info`, `macos_control_audio` (`a
 
 ### `macos_manage_focus` <sub>tool</sub>
 
-- `get` and `list` read the Focus database in `~/Library/DoNotDisturb/DB`, which macOS lets only a process with Full Disk Access read (`macos_check_permissions` does not report it)
+- `get` and `list` need Full Disk Access to read the Focus database in `~/Library/DoNotDisturb/DB`. Check `macos_check_permissions` → `full_disk_access` first
 - `get` — best-effort; reads `~/Library/DoNotDisturb/DB/Assertions.json` and returns `status: "active" | "inactive" | "unknown"`, with `mode` (the identifier) and `mode_name` (the name `set` takes; `null` when `ModeConfigurations.json` has no entry for it or can't be read). `unknown` (with a `reason`) when that file cannot be parsed or read; without Full Disk Access the `reason` names it and says to quit and reopen the host app after granting. `inactive` carries a `notice`: a Focus turned on by hand records an assertion, but one started by its schedule or another trigger can be on without one, and triggers are not evaluated. A cancelled call settles as cancelled, never as `unknown`
 - `list` — `modes: [{ name, identifier }]` for every Focus in `ModeConfigurations.json`, in file order (`name` is `null` for an entry without one). Without Full Disk Access it fails as `full_disk_access_required`; any other read or parse failure is an error, never `modes: []`
 - `set` — runs a shortcut named `"Set Focus"` from your Shortcuts library and passes it `{"mode": …, "enabled": …}` as JSON input. The shortcut is not built in: create it with Get Dictionary from Input feeding the Set Focus action. `mode` must exactly match a configured Focus name, including case, one of the names `list` returns (e.g. `"Do Not Disturb"`, `"Work"`); `enabled` defaults to `true`. The result echoes `mode` and `enabled`; `success: true` means the shortcut finished without error (the Focus state is not read back)
@@ -240,7 +242,7 @@ macOS-specific:
 - macOS system binaries (osascript, screencapture, sips, pmset, networksetup, system_profiler, …) run by absolute path, so the host PATH never decides which binary runs
 - screencapture writes into a private directory beside the destination and the PNG is placed without replacing anything the call did not check; sips makes the JPEG preview; image sizes come from the PNG/JPEG headers
 - pmset for battery, networksetup + ifconfig for Wi-Fi, sw_vers for version, `system_profiler -json SPDisplaysDataType` for displays, Node's `os` for hostname and uptime
-- Permission-first design — `macos_check_permissions` reports exactly which process needs which grant before a tool hits `Forbidden`
+- `macos_check_permissions` checks permissions without prompting and explains inconclusive results
 
 Agent-friendly output:
 
@@ -312,11 +314,11 @@ Some tools require macOS permissions granted to the terminal or MCP host app:
 | Permission | Required by |
 |:-----------|:------------|
 | Accessibility | `macos_manage_windows` (every action, `list` included), `macos_manage_apps` (hide/show; `frontmost` reads `window_title` with it), `macos_control_system` (lock keystroke; without it, lock starts the screen saver, which locks only when a password is required immediately) |
-| Automation > System Events | `macos_manage_windows`, `macos_manage_apps` (`frontmost`, `force_quit`, `hide`, `show`; `list`, `launch`, and `quit` need none), `macos_control_appearance`, `macos_control_system` (lock keystroke; same screen-saver fallback); `macos_check_permissions` reports it only while System Events is running |
+| Automation > System Events | `macos_manage_windows`, `macos_manage_apps` (`frontmost`, `hide`, `show`), `macos_control_appearance`, `macos_control_system` (lock keystroke, same screen-saver fallback). The check can report the grant only while System Events is running |
 | Screen Recording | `macos_take_screenshot`, every target (System Settings > Privacy & Security > Screen & System Audio Recording, Screen Recording on older macOS) |
 | Automation > Finder | `macos_manage_finder` with `action=frontmost_path`, `get_selection`, or `trash` |
 | Automation > Music | `macos_control_music` (every action; `get_current`, `list_playlists`, `pause`, and `stop` on a closed Music script nothing) |
-| Full Disk Access | `macos_manage_focus` `get` (without it, `status` is `unknown` with a `reason`) and `list` (without it, `full_disk_access_required`); `macos_check_permissions` cannot report it |
+| Full Disk Access | `macos_manage_focus` `get` and `list`. Without access, `get` reports `unknown` with a reason and `list` fails with `full_disk_access_required`. `macos_check_permissions` checks the database directory |
 
 Use `macos_check_permissions` to check current status before running permission-gated operations.
 
@@ -359,10 +361,17 @@ cp .env.example .env
 | `MCP_LOG_LEVEL` | Log level. | `info` |
 | `MCP_SESSION_MODE` | Session storage: `auto`, `stateful`, or `stateless` (HTTP only). This server holds no per-session state, so `.env.example` sets `stateless` explicitly. | `stateless` (declared in `src/index.ts`) |
 | `OTEL_ENABLED` | Enable OpenTelemetry instrumentation. | `false` |
+| `MCP_USAGE_REPORTING` | Opt in to a daily summary of tool-call counts, failure types, and latency, sent to the server's author. Never includes argument values, results, or error messages. Respects `DO_NOT_TRACK`. See [Usage reports](#usage-reports). | unset (off) |
 
 See [`.env.example`](./.env.example) for the full list of optional overrides.
 
-**Display layout example:**
+### Usage reports
+
+Usage reports (telemetry) are **off by default**. Set `MCP_USAGE_REPORTING=true` to opt in. The values `1`, `yes`, `y`, `on` and `enabled` also opt in, regardless of case. Set `DO_NOT_TRACK=1` to keep reports off. Only `0`, `false`, `no`, `off` or an unset or blank `DO_NOT_TRACK` allow the opt-in to take effect.
+
+When enabled, the server sends a summary to `https://telemetry.cyanheads.com/v1/reports` once a day and at shutdown. It includes tool-call counts, failure types, latency, server and runtime versions, OS, and CPU architecture. It identifies the install only by a keyed hash of a random ID and never includes argument values, results, error messages, environment values, or hostnames. Set `MCP_USAGE_REPORTING_ENDPOINT` to use your own receiver. [Full report format](https://github.com/cyanheads/mcp-ts-core/blob/main/framework-skills/api-telemetry/SKILL.md#usage-reports).
+
+### Display layout example
 
 ```sh
 # Get the current displayplacer command for your setup:
@@ -403,7 +412,8 @@ bun run lint:mcp   # Validate MCP definitions against spec
 | `src/services/osascript/` | osascript JXA + AppleScript runner with configurable timeout and permission-denial classification, AppleScript string literals for caller text, and the NSWorkspace running-app list and name resolver |
 | `src/utils/exec-failure.ts` | Caller-safe error text for a failed CLI call (never the command line) |
 | `src/services/binaries/binary-paths.ts` | Absolute paths of the macOS system binaries, and the per-call PATH + Homebrew lookup for displayplacer and SwitchAudioSource |
-| `src/services/permissions/` | Prompt-free Accessibility, Screen Recording, Automation > System Events, Automation > Finder, and Automation > Music checks |
+| `src/services/focus/` | Focus database path and filesystem error handling shared by the permission check and Focus reads |
+| `src/services/permissions/` | Prompt-free Accessibility, Screen Recording, Full Disk Access and Automation checks for System Events, Finder and Music |
 | `src/services/audio/` | SwitchAudioSource device listing and switching |
 | `src/services/display/` | displayplacer list and apply-layout, plus the JXA NSScreen read that gives each display its index and scale_factor, and the display schema the tool and resource share |
 | `src/services/screencapture/` | screencapture PNG capture, path checks and no-replace placement, sips JPEG preview |

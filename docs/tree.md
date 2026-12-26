@@ -1,6 +1,6 @@
 # macos-mcp-server - Directory Structure
 
-Generated on: 2026-11-21 18:24:10
+Generated on: 2026-12-26 00:47:16
 
 ```text
 macos-mcp-server/
@@ -176,6 +176,8 @@ macos-mcp-server/
 │   │   │   └── binary-paths.ts
 │   │   ├── display/
 │   │   │   └── display-service.ts
+│   │   ├── focus/
+│   │   │   └── focus-database.ts
 │   │   ├── osascript/
 │   │   │   ├── applescript-literal.ts
 │   │   │   ├── foreground-processes.ts
@@ -258,6 +260,7 @@ macos-mcp-server/
 ├── server.json
 ├── tsconfig.build.json
 ├── tsconfig.json
+├── tsconfig.scripts.json
 └── vitest.config.ts
 ```
 

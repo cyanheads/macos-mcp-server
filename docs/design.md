@@ -7,7 +7,7 @@
 | Name | Description | Key Inputs | Annotations |
 |:-----|:------------|:-----------|:------------|
 | `macos_get_info` | System snapshot: battery, power source, Wi-Fi association and network name, hostname, macOS version, uptime, display count | — | `readOnlyHint: true`, `openWorldHint: false` |
-| `macos_manage_apps` | App lifecycle — list running apps, launch, quit, hide, get frontmost | `action` enum, `app_name?`, `bundle_id?`, `hidden?` | `destructiveHint: true` (`force_quit`) |
+| `macos_manage_apps` | App lifecycle — list running apps, launch, quit, force-quit, hide, show, get frontmost | `action` enum, `app_name?`, `bundle_id?`, `hidden?` | `destructiveHint: true` (`force_quit`) |
 | `macos_manage_windows` | Window operations — list, focus, move/resize, minimize, fullscreen, close | `action` enum, `app_name?`, `window_title?`, bounds params | `destructiveHint: true` (`close`) |
 | `macos_control_volume` | Get or set system volume level and mute state | `action: "get" \| "set"`, `level?` (0–100), `muted?` | `destructiveHint: false` |
 | `macos_control_audio` | Audio device routing — list devices, get current input/output, switch default input or output | `action` enum, `device?`, `type?` | `destructiveHint: false` |
@@ -19,7 +19,7 @@
 | `macos_send_notification` | Post a macOS notification via Notification Center | `title`, `body?`, `subtitle?`, `sound?` | `destructiveHint: false`, `idempotentHint: false` |
 | `macos_manage_focus` | Get, list, or set Do Not Disturb / Focus mode (set runs a user-created "Set Focus" shortcut) | `action: "get" \| "list" \| "set"`, `mode?: string`, `enabled?` | `destructiveHint: false` |
 | `macos_manage_finder` | Finder integration — get frontmost window path, reveal a path in Finder, open a path with an app, move to Trash | `action` enum, `path?`, `app_name?` | `destructiveHint: true` (`trash`) |
-| `macos_check_permissions` | Report which macOS permissions (Accessibility, Screen Recording, Automation > System Events, Automation > Finder, Automation > Music) are granted to the calling process, from prompt-free checks; null with a reason when a check can't tell | — | `readOnlyHint: true`, `openWorldHint: false` |
+| `macos_check_permissions` | Check Accessibility, Screen Recording, Full Disk Access for Focus and Automation for System Events, Finder and Music without prompting. Return `null` with a reason when a check is inconclusive | — | `readOnlyHint: true`, `openWorldHint: false` |
 
 ### Resources
 
@@ -58,7 +58,7 @@ The design constraint is bounded safety: every tool is a specific, named operati
 - Local-only (stdio transport) — this server should not be exposed via HTTP
 - No external API dependencies; no auth required at the MCP level
 - Accessibility permission required for every window operation (list included), and app hide/unhide
-- Automation > System Events permission required for `macos_control_appearance`, every `macos_manage_windows` action, `macos_manage_apps` `frontmost`, `force_quit`, `hide`, and `show`, and the `macos_control_system` lock keystroke
+- Automation > System Events permission required for `macos_control_appearance`, every `macos_manage_windows` action, `macos_manage_apps` `frontmost`, `hide`, and `show`, and the `macos_control_system` lock keystroke
 - Screen Recording permission required for every screenshot target
 - Automation > Finder permission required for `frontmost_path`, `get_selection`, and `trash`
 - Automation > Music permission required for every `macos_control_music` action that scripts Music
@@ -122,15 +122,15 @@ No API keys or secrets. The server config is minimal by design.
 | List running | `NSWorkspace.runningApplications` read in an osascript JXA process (`readRunningApps`): the apps with activation policy 0 (a Dock icon), each with `name` (the executable name, System Events' process name), `app_name` (the `.app` bundle name without `.app`; null with no `.app` bundle), bundle id, pid, `visible` (not hidden), and `frontmost` (active); sends no Apple event | None |
 | Get frontmost | `System Events` — the unix id of the process whose `frontmost` is true; name, bundle id, and first window title read from the process addressed by that id; prints `null` when no process is frontmost (`no_frontmost_app`) | Automation > System Events |
 | Launch | `open -a <name>` or `open -b <bundleId>`; `-j` for hidden launch | None |
-| Running check (quit, force quit, hide, unhide) | `application "X" is running` — resolves the name as `tell application` does, never launches the app | None |
+| Running check (quit, hide, unhide) | `application "X" is running` — resolves the name as `tell application` does, never launches the app | None |
 | Quit (graceful) | `tell application "X" to quit` via osascript, after the running check | Automation > X |
-| Force quit | `kill -9 <pid>`; PID from System Events by the app's bundle id (falling back to process name) | Automation > System Events |
-| Hide | `System Events` — `visible` of the process addressed by that PID (`processes.whose({unixId})[0]`) set to false | Accessibility, Automation > System Events |
-| Unhide | `System Events` — `visible` of the process addressed by that PID set to true, then activate the app by name | Accessibility, Automation > System Events |
+| Force quit | Resolve a running application through NSWorkspace and send `kill -9 <pid>` to that process only. No Apple event or save prompt | No Automation grant |
+| Hide | Find the running process in System Events by bundle ID, falling back to process name. Set `visible` to false by PID (`processes.whose({unixId})[0]`) | Accessibility, Automation > System Events |
+| Unhide | Use the same PID lookup as hide, set `visible` to true, then activate the app by name | Accessibility, Automation > System Events |
 
-The running check keys on the application name, not the System Events process name: several apps run under a different process name (`Visual Studio Code` → `Code`), so a process-name match reports them as not running while they run. `list` returns each app's `app_name` so a caller passes the name the lifecycle actions resolve.
+`list` supplies the `app_name` that lifecycle actions take, even when the executable has another name (`Visual Studio Code` → `Code`). For `force_quit`, prefer a listed bundle name or filename, then an accessory bundle name, then other matches. Two accessories can have the same localized name. A nested helper sharing its parent's name needs its own distinct bundle name or an absolute path. Equally good matches fail with `invalid_arguments` before any signal. A path that differs in case or contains `..` must resolve to the running bundle on its volume.
 
-Frontmost, the force_quit/hide/show PID lookup, and the hide/show visibility script enumerate System Events processes, so each takes the process-enumeration side of the exclusion (see Design Decisions); `list` enumerates no System Events processes and takes neither side. The windows scripts read System Events' process table again on -1719 or -10000, or when the unix ids read before and after the names differ (a process started or quit mid-read), up to 3 attempts, 100 ms apart (see Windows).
+Frontmost, the hide/show PID lookup, and the hide/show visibility script enumerate System Events processes, so each takes the process-enumeration side of the exclusion (see Design Decisions); `list` and `force_quit` use NSWorkspace and take neither side. The windows scripts read System Events' process table again on -1719 or -10000, or when the unix ids read before and after the names differ (a process started or quit mid-read), up to 3 attempts, 100 ms apart (see Windows).
 
 Every specifier System Events returns from a query (`whose(...)()`, `proc.windows()`) is by name, so it reaches the first process or window of that name. The scripts therefore address a process by name only when its name is unique among all processes, else by `whose({unixId})[0]`, and a window by its position under that process.
 
@@ -309,7 +309,7 @@ The idea doc uses `action`. This is correct — it matches the JXA/AppleScript m
 ### Window targeting: `app` vs `title`
 
 Both targeting strategies are valid but have different failure modes:
-- `app_name` matches a running app's application name, localized name, or process name (ignoring case) and targets that app's frontmost window; when an app and its extension or helper share the name, the app comes first. One resolver (`src/services/osascript/resolve-app-pids.ts`) serves `macos_manage_windows` and `macos_take_screenshot`, and its NSWorkspace read (`readRunningApps`) also serves `macos_manage_apps` `list`
+- `app_name` matches a running app's application name, localized name, or process name (ignoring case) and targets that app's frontmost window; when an app and its extension or helper share the name, the app comes first. One resolver (`src/services/osascript/resolve-app-pids.ts`) serves `macos_manage_windows` and `macos_take_screenshot`, and the same NSWorkspace script serves `macos_manage_apps` `list` and `force_quit`
 - `title` matches the window title exactly but ignoring case, in any app; works for multi-window apps (multiple Code windows)
 
 Tools that operate on windows accept an `app_name` parameter for single-window apps and a `window_title` parameter for specific window targeting. When both are provided, `window_title` takes precedence. When neither is provided and the action requires a target, the call is rejected at argument validation (`invalid_arguments`) before any window lookup runs.
@@ -378,10 +378,10 @@ This server shells out to `osascript`, `open`, `screencapture`, `SwitchAudioSour
 | `path` in Finder tools | Path traversal, symlink following, or shell metacharacters | Validate path is absolute (`/`-prefixed). Use `execFile` with path as an argument, not in a shell string. No `~` expansion server-side — require full paths. The screenshot `path` is covered by the `macos_take_screenshot` row below; it never reaches a subprocess argument, since screencapture and sips write only inside the private directory. |
 | `device` name in audio switching | Partial match could hit unintended device | Match against the known device list from `SwitchAudioSource -a`: no match is `device_not_found`, and more than one fitting device (identical names included) fails as `device_ambiguous` naming each, switching nothing. Only a listed device name reaches the CLI, never the caller's text. |
 | `layout_name` in display tool | Named presets come from server config, not user input | Layout strings stored server-side. The tool only accepts a name key, never raw displayplacer args. This prevents displayplacer CLI injection entirely. |
-| `kill -9 <pid>` in force_quit | PID must come from the process list, not user input | Look up PID from the `System Events` process list by the app's bundle id, falling back to process name. Never accept a raw PID from the user. |
+| `kill -9 <pid>` in `force_quit` | Only a running application may supply the PID | Resolve the name outside the script. Pass a single positive PID from NSWorkspace to `/bin/kill` as a separate argument. |
 | `macos_take_screenshot` `path` | Path could write to or replace a file in a sensitive location | The name must end in .png. `~`/`~/` expand to the home directory; the path's directory must exist and its resolved real path must lie inside one of /tmp, the home directory, or MACOS_SCREENSHOT_DIR, each resolved to its real path the same way, in that order: MACOS_SCREENSHOT_DIR is resolved only for a directory outside the first two, and while it is unset `~/Desktop` is resolved only for a path written under `~/Desktop`, so a `/tmp`, home, or refused path never touches the macOS-guarded Desktop. An existing entry is refused (`path_exists`) unless `overwrite: true` and it is a regular file. The capture is written in a private (0700) directory and placed so that it replaces only the regular file the check found (same device and inode) when `overwrite` is set, and nothing otherwise: an entry created at `path` after the check is never replaced, and nothing is written through a symbolic link. |
 | Notification `title`/`body`/`subtitle` | AppleScript string injection | Built with `appleScriptLiteral()`: backslash and double quote escaped, every other character raw inside the literal. Content is display-only (Notification Center renders it, doesn't execute it). |
-| `app_name` in quit/force_quit/hide/show, `path` in trash (AppleScript) | AppleScript string injection | The same `appleScriptLiteral()` encoding. U+0000 and unpaired surrogates fail as `-32602` with reason `invalid_arguments` naming the argument before any script runs. |
+| `app_name` in quit/hide/show, `path` in trash (AppleScript) | AppleScript string injection | The same `appleScriptLiteral()` encoding. U+0000 and unpaired surrogates fail as `-32602` with reason `invalid_arguments` naming the argument before any script runs. |
 
 ### JXA script safety
 
@@ -431,8 +431,8 @@ Every tool gets a test file. All subprocess calls are mocked — no actual syste
 | Tool | Happy paths | Error paths | Edge cases |
 |:-----|:-----------|:------------|:-----------|
 | `macos_get_info` | Returns battery, wifi, hostname, version, uptime | Every probe failing → `battery`/`wifi`/`macos_version`/`display_count` null and named in `unavailable`; desktop → `battery: null`, not in `unavailable` | Associated with the name withheld → `connected: true, ssid: null`; not associated → `connected: false, ssid: null`; Wi-Fi device not `en0` |
-| `macos_check_permissions` | Returns every permission as true/false/null, with `unknown_reasons` for each null | — | Fresh install with no permissions granted; an Automation grant never asked (null); Finder, Music, or System Events not running (null; System Events' null says nothing about the grant) |
-| `macos_manage_apps` | list returns apps with `app_name` from NSWorkspace, launch works, quit works | `app_not_found`, `no_frontmost_app`, `not_running`, `accessibility_required` | App with special chars in name, app with no windows, hidden app, app with no `.app` bundle (`app_name: null`), process name differing from `app_name` |
+| `macos_check_permissions` | Returns every permission as true/false/null, with `unknown_reasons` for each null | Focus directory open refused with `EPERM` → false, other failures → null | Fresh install with no permissions granted; an Automation grant never asked (null); Finder, Music, or System Events not running (null; System Events' null says nothing about the grant) |
+| `macos_manage_apps` | list returns apps with `app_name` from NSWorkspace, launch works, quit works, force_quit uses the selected PID without System Events | `app_not_found`, `no_frontmost_app`, `not_running`, `accessibility_required` | App with special chars in name, app with no windows, hidden app, app with no `.app` bundle (`app_name: null`), process name differing from `app_name`, extension sharing a name, ambiguous app copies |
 | `macos_manage_windows` | list returns windows, focus works, move/resize with bounds verification | `window_not_found`, `not_running`, `accessibility_required` (list included), `minimize_unsupported`, `fullscreen_unsupported` | No visible windows, minimized window, app with 10+ windows, window title with unicode |
 | `macos_control_volume` | get returns level+muted, set changes level | Level out of 0–100, or `set` with neither `level` nor `muted` → `invalid_arguments`; `volume_unsupported` | Muted output reads `muted: true`; default output with no software volume (`missing value`): `get` returns `level: null, muted: null, output_device`, `set` fails `volume_unsupported` without sending `set volume` |
 | `macos_control_audio` | list devices, switch output/input | `device_not_found`, `device_ambiguous`, `switchaudio_unavailable` | Only one device available; a name equal to one device and contained in another picks the equal one; two devices sharing a name → `device_ambiguous`, nothing switched |
@@ -546,7 +546,7 @@ The Wi-Fi device is the `networksetup -listallhardwareports` device whose `ifcon
 
 ### `macos_manage_apps`
 
-**Description:** Manage application lifecycle — list the running apps that have a Dock icon, get the frontmost app, launch or activate an app, gracefully quit or force-quit, hide or show. `list` needs no permission, and each app's `app_name` is the name `quit`, `force_quit`, `hide`, and `show` take. Launch activates the app if already running. Hidden launch starts the app in the background without bringing it forward. `frontmost`, `force_quit`, `hide`, and `show` script System Events, which needs Automation > System Events; `hide`, `show`, and `frontmost`'s `window_title` read also need Accessibility.
+**Description:** List Dock apps, get the frontmost app, launch, quit, force-quit, hide or show. Use `app_name` from `list` for lifecycle actions. Launch activates a running app. Hidden launch starts it in the background. `list` needs no permission. `force_quit` sends SIGKILL without saving or requesting Automation. `frontmost`, `hide` and `show` need Automation > System Events. The visibility changes and the frontmost window title also need Accessibility.
 
 **Input:**
 ```ts
@@ -1005,7 +1005,7 @@ errors: [
 
 ### `macos_check_permissions`
 
-**Description:** Reports which macOS permissions this server relies on are granted to the calling process, read from Apple's prompt-free checks: Accessibility (every macos_manage_windows action, list included; macos_manage_apps hide and show, and the window_title frontmost reads; the ⌃⌘Q keystroke macos_control_system lock sends before it falls back to the screen saver), Screen Recording (screenshots), Automation > System Events (macos_control_appearance; every macos_manage_windows action; macos_manage_apps frontmost, force_quit, hide, and show; the macos_control_system lock keystroke), Automation > Finder (macos_manage_finder frontmost_path, get_selection, and trash), and Automation > Music (macos_control_music). No check sends an Apple event to another app, launches one, captures the screen, or can show a permission prompt. Each field is true when granted, false when not, and null when the check cannot tell, with the reason in `unknown_reasons`: an Automation field reads null until macOS has asked for consent and while its app is not running. System Events starts when a call scripts it and quits once idle, so `automation_system_events` reads null until such a call and again once System Events has quit; it answers right after an app, window, appearance, or lock call. Notifications is always null, since macOS offers no prompt-free check for it. Call this before operations that need these permissions.
+**Description:** Check Accessibility, Screen Recording, Full Disk Access for Focus, and Automation for System Events, Finder and Music without prompting. Automation is unknown until macOS asks for consent and while the target is stopped. System Events starts when scripted and quits when idle, so check just after a call that scripts it. Notifications is always unknown. No check sends an Apple event, launches an app or captures the screen.
 
 **Input:** none
 
@@ -1014,6 +1014,7 @@ errors: [
 {
   accessibility: boolean | null,      // false = not granted (denied or never asked)
   screen_recording: boolean | null,   // false = not granted (denied or never asked)
+  full_disk_access: boolean | null,   // false = EPERM opening the Focus database directory
   automation_system_events: boolean | null,  // same statuses as automation_finder, for System Events; null while System Events is not running (it starts when a call scripts it and quits once idle), which says nothing about the grant
   automation_finder: boolean | null,  // false = denied (-1743); null = not yet asked (-1744), Finder not running (-600), or probe failed
   automation_music: boolean | null,   // same statuses as automation_finder, for Music
@@ -1021,19 +1022,21 @@ errors: [
   unknown_reasons: {                  // a key is present exactly when its field is null
     accessibility?: string,
     screen_recording?: string,
+    full_disk_access?: string,
     automation_system_events?: string,
     automation_finder?: string,
     automation_music?: string,
     notifications?: string,           // always present
   },
-  calling_process: string,  // e.g. "ghostty"
+  calling_process: string,  // e.g. "ghostty", or "unknown" when ps supplies no name
 }
 ```
 
 **Annotations:** `readOnlyHint: true`, `openWorldHint: false`.
 
 **Implementation:**
-- Each check runs in its own osascript JXA process through `OsascriptService.runJxa` (5 s bound), binding Apple's function with `ObjC.bindFunction`; the shared module is `src/services/permissions/permission-probes.ts`, which the screenshot gate also uses for Screen Recording.
+- `src/services/permissions/permission-probes.ts` runs each Apple preflight function in its own osascript JXA process with `ObjC.bindFunction` and a 5 s timeout. The screenshot gate shares the Screen Recording probe.
+- **Full Disk Access** checks the directory used by `macos_manage_focus` `get` and `list`. Open `~/Library/DoNotDisturb/DB` and close it without enumerating entries or reading files. Success means the directory is accessible. Only `EPERM` on open means denial. Other failures return `null` with a reason that omits the user's home path. Neither file has to exist or parse for the directory check to succeed.
 - **Accessibility**: `AXIsProcessTrusted()` (never prompts; the prompting form is `AXIsProcessTrustedWithOptions`).
 - **Screen Recording**: `CGPreflightScreenCaptureAccess()` (never prompts; the prompting form is `CGRequestScreenCaptureAccess`). Captures nothing.
 - **Automation > Finder**: `AEDeterminePermissionToAutomateTarget(<typeApplicationBundleID "com.apple.finder">, typeWildCard, typeWildCard, askUserIfNeeded: false)` — asks TCC without sending Finder an event. `0` → true, `-1743` errAEEventNotPermitted → false, `-1744` errAEEventWouldRequireUserConsent → null (not yet asked), `-600` procNotFound → null (Finder not running), any other status → null.
@@ -1050,7 +1053,7 @@ errors: [
 |:--|:-----|:-------|:-----------|
 | 1 | `macos_get_info` | System info | None |
 | 2 | `macos_check_permissions` | Permissions | None |
-| 3 | `macos_manage_apps` | App lifecycle | Automation > System Events for frontmost, force_quit, hide, and show (none for list, launch, and quit); Accessibility for hide/show; Automation for the app quit targets |
+| 3 | `macos_manage_apps` | App lifecycle | Automation > System Events for frontmost, hide and show. Accessibility for hide, show and the frontmost window title. Automation for the app quit targets. No Automation for list, launch or force_quit |
 | 4 | `macos_manage_windows` | Windows | Accessibility and Automation > System Events (every action) |
 | 5 | `macos_control_volume` | Volume | None |
 | 6 | `macos_control_audio` | Audio routing | None (SwitchAudioSource required) |
