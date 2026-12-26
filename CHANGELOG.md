@@ -2,6 +2,10 @@
 
 All notable changes to this project. Each entry links to its full per-version file in [changelog/](changelog/).
 
+## [0.5.1](changelog/0.5.x/0.5.1.md) — 2026-12-25
+
+Check Full Disk Access for Focus without reading its files and force-quit a running app without requesting System Events access.
+
 ## [0.5.0](changelog/0.5.x/0.5.0.md) — 2026-11-21 · ⚠️ Breaking
 
 Adds Music list_playlists, Focus list and mode_name, display scale_factor, app_name on app list, and automation_system_events. Every screenshot target now checks Screen Recording, audio switches reject ambiguous device names, and macos_manage_apps list needs no permission.
